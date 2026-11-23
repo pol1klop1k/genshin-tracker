@@ -1,0 +1,869 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "tree": [
+   {
+    "id": 4,
+    "name": "Ценные предметы",
+    "icon": "",
+    "parent_id": 0,
+    "depth": 1,
+    "node_type": 1,
+    "jump_type": 0,
+    "jump_target_id": 0,
+    "wiki_jump_url": "",
+    "display_priority": 0,
+    "children": [
+     {
+      "id": 5,
+      "name": "Анемокулы",
+      "icon": "https://act.hoyoverse.com/map_manage/20221111/ae38e52b6e4af57a84a6cbce325973e2_7240507367130463540.png",
+      "parent_id": 4,
+      "depth": 2,
+      "node_type": 2,
+      "jump_type": 1,
+      "jump_target_id": 2354,
+      "wiki_jump_url": "",
+      "display_priority": 0,
+      "children": [],
+      "activity_page_label": 0,
+      "area_page_label": [
+       1
+      ],
+      "is_all_area": false,
+      "default_show": false,
+      "ch_ext": "",
+      "sort": 0,
+      "area_label_list": [
+       1
+      ],
+      "ext_attr_list": [],
+      "recommend_route_list": [],
+      "point_count": 66,
+      "alias_name": "",
+      "item_id": 107001,
+      "rec_refresh_hour": 0,
+      "tips": ""
+     },
+     {
+      "id": 6,
+      "name": "Геокулы",
+      "icon": "https://act.hoyoverse.com/map_manage/20221111/a0ca06e4af5eb460808483178f75584c_7553470639306949602.png",
+      "parent_id": 4,
+      "depth": 2,
+      "node_type": 2,
+      "jump_type": 1,
+      "jump_target_id": 2353,
+      "wiki_jump_url": "",
+      "display_priority": 0,
+      "children": [],
+      "activity_page_label": 0,
+      "area_page_label": [
+       3
+      ],
+      "is_all_area": false,
+      "default_show": false,
+      "ch_ext": "",
+      "sort": 0,
+      "area_label_list": [
+       2
+      ],
+      "ext_attr_list": [],
+      "recommend_route_list": [],
+      "point_count": 131,
+      "alias_name": "",
+      "item_id": 107003,
+      "rec_refresh_hour": 0,
+      "tips": ""
+     },
+     {
+      "id": 194,
+      "name": "Электрокул",
+      "icon": "https://act.hoyoverse.com/map_manage/20221111/efa4a3c382a2d54e53bc2cfd3882467e_7341343507830423476.png",
+      "parent_id": 4,
+      "depth": 2,
+      "node_type": 2,
+      "jump_type": 1,
+      "jump_target_id": 2343,
+      "wiki_jump_url": "",
+      "display_priority": 0,
+      "children": [],
+      "activity_page_label": 10,
+      "area_page_label": [
+       8
+      ],
+      "is_all_area": false,
+      "default_show": false,
+      "ch_ext": "",
+      "sort": 0,
+      "area_label_list": [
+       3
+      ],
+      "ext_attr_list": [],
+      "recommend_route_list": [],
+      "point_count": 181,
+      "alias_name": "",
+      "item_id": 107014,
+      "rec_refresh_hour": 0,
+      "tips": ""
+     }
+    ],
+    "activity_page_label": 0,
+    "area_page_label": [],
+    "is_all_area": false,
+    "default_show": false,
+    "ch_ext": "",
+    "sort": 0,
+    "area_label_list": [],
+    "ext_attr_list": [
+     {
+      "id": 6,
+      "name": "Сложность получения",
+      "icon": "",
+      "valid": true,
+      "children": [
+       {
+        "id": 65,
+        "name": "Низкая",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ddc1f49d40c354bace4836814bd48467_759853510378218999.jpg",
+        "valid": true,
+        "children": [],
+        "point_count": 1315
+       },
+       {
+        "id": 66,
+        "name": "Средняя",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ddc1f49d40c354bace4836814bd48467_7986506894230436688.jpg",
+        "valid": true,
+        "children": [],
+        "point_count": 387
+       },
+       {
+        "id": 67,
+        "name": "Высокая",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ddc1f49d40c354bace4836814bd48467_8908808217302511218.jpg",
+        "valid": true,
+        "children": [],
+        "point_count": 143
+       },
+       {
+        "id": 0,
+        "name": "",
+        "icon": "",
+        "valid": false,
+        "children": [],
+        "point_count": 237
+       }
+      ],
+      "point_count": 2082
+     },
+     {
+      "id": 7,
+      "name": "Низкая",
+      "icon": "",
+      "valid": false,
+      "children": [
+       {
+        "id": 0,
+        "name": "",
+        "icon": "",
+        "valid": false,
+        "children": [],
+        "point_count": 2082
+       }
+      ],
+      "point_count": 2082
+     },
+     {
+      "id": 8,
+      "name": "Средняя",
+      "icon": "",
+      "valid": false,
+      "children": [
+       {
+        "id": 0,
+        "name": "",
+        "icon": "",
+        "valid": false,
+        "children": [],
+        "point_count": 2082
+       }
+      ],
+      "point_count": 2082
+     },
+     {
+      "id": 9,
+      "name": "Высокая",
+      "icon": "",
+      "valid": false,
+      "children": [
+       {
+        "id": 0,
+        "name": "",
+        "icon": "",
+        "valid": false,
+        "children": [],
+        "point_count": 2082
+       }
+      ],
+      "point_count": 2082
+     }
+    ],
+    "recommend_route_list": [],
+    "point_count": 0,
+    "alias_name": "",
+    "item_id": 0,
+    "rec_refresh_hour": 0,
+    "tips": "Эта категория поможет повысить прогресс исследования"
+   },
+   {
+    "id": 13,
+    "name": "Сокровища",
+    "icon": "",
+    "parent_id": 0,
+    "depth": 1,
+    "node_type": 1,
+    "jump_type": 0,
+    "jump_target_id": 0,
+    "wiki_jump_url": "",
+    "display_priority": 0,
+    "children": [
+     {
+      "id": 17,
+      "name": "Обычный сундук",
+      "icon": "https://act-webstatic.hoyoverse.com/map_manage/20240726/35cf41aad7620ce6d5dc516defb967f7_7806440070871726330.png",
+      "parent_id": 13,
+      "depth": 2,
+      "node_type": 2,
+      "jump_type": 0,
+      "jump_target_id": 0,
+      "wiki_jump_url": "",
+      "display_priority": 0,
+      "children": [],
+      "activity_page_label": 27,
+      "area_page_label": [],
+      "is_all_area": true,
+      "default_show": false,
+      "ch_ext": "",
+      "sort": 0,
+      "area_label_list": [
+       5,
+       6,
+       5,
+       6
+      ],
+      "ext_attr_list": [],
+      "recommend_route_list": [],
+      "point_count": 1485,
+      "alias_name": "箱子宝箱",
+      "item_id": 0,
+      "rec_refresh_hour": 0,
+      "tips": ""
+     },
+     {
+      "id": 44,
+      "name": "Богатый сундук",
+      "icon": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8cd1c9d66f0adf4b34a7dfcf7715c99f_1064467135939485371.png",
+      "parent_id": 13,
+      "depth": 2,
+      "node_type": 2,
+      "jump_type": 0,
+      "jump_target_id": 0,
+      "wiki_jump_url": "",
+      "display_priority": 0,
+      "children": [],
+      "activity_page_label": 27,
+      "area_page_label": [],
+      "is_all_area": true,
+      "default_show": false,
+      "ch_ext": "",
+      "sort": 0,
+      "area_label_list": [
+       5,
+       6,
+       5,
+       6
+      ],
+      "ext_attr_list": [],
+      "recommend_route_list": [],
+      "point_count": 1131,
+      "alias_name": "箱子宝箱",
+      "item_id": 0,
+      "rec_refresh_hour": 0,
+      "tips": ""
+     },
+     {
+      "id": 45,
+      "name": "Драгоценный сундук",
+      "icon": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1556afa613e0cb0e8c8f93222ad504da_4646723101390558864.png",
+      "parent_id": 13,
+      "depth": 2,
+      "node_type": 2,
+      "jump_type": 0,
+      "jump_target_id": 0,
+      "wiki_jump_url": "",
+      "display_priority": 0,
+      "children": [],
+      "activity_page_label": 27,
+      "area_page_label": [],
+      "is_all_area": true,
+      "default_show": false,
+      "ch_ext": "",
+      "sort": 0,
+      "area_label_list": [
+       5,
+       6,
+       5,
+       6
+      ],
+      "ext_attr_list": [],
+      "recommend_route_list": [],
+      "point_count": 392,
+      "alias_name": "箱子宝箱",
+      "item_id": 0,
+      "rec_refresh_hour": 0,
+      "tips": ""
+     }
+    ],
+    "activity_page_label": 0,
+    "area_page_label": [],
+    "is_all_area": false,
+    "default_show": false,
+    "ch_ext": "",
+    "sort": 0,
+    "area_label_list": [],
+    "ext_attr_list": [
+     {
+      "id": 3,
+      "name": "Как получить",
+      "icon": "",
+      "valid": false,
+      "children": [
+       {
+        "id": 62,
+        "name": "Доступно напрямую",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/49cbcb7df3004b468741b774bae5e733_3802848437094031502.png",
+        "valid": true,
+        "children": [],
+        "point_count": 1919
+       },
+       {
+        "id": 1,
+        "name": "Мондштадт",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/1e4f19dec0512a085939e1f2eebea6f1_8069043938668316859.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 2,
+        "name": "Ли Юэ",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/f6663a092b83ae3f3711ca059f3e196a_6054306897165089048.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 3,
+        "name": "Усыпальница глубин Инадзумы",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/d66c9cf198c8e55e03cb931e3055c28c_8243980144275821231.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 4,
+        "name": "Усыпальница глубин Сумеру",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ea924d04093bbeba5fd183e749690c28_88164215333678497.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 5,
+        "name": "Фея",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/926971d36ee457985e5c0a2b174656df_6729702950365942925.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 6,
+        "name": "Элементальный монумент",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/670304cc9bdc9452ce3050042c51dd7e_4630027986706198476.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 7,
+        "name": "Испытание на время",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/80fb45f0539e8a30bebc49674f7d4624_972083784654287209.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 8,
+        "name": "Загадка с факелами",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/5de5e49116c2d2fa99d489dcfab076db_7245697415673832497.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 9,
+        "name": "Нажимная плита",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/072896865c1d1634503dbca012369498_645051803890167766.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 10,
+        "name": "Огромная куча камней",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/2b8f481203d5190f488e3605570a4b75_7245899859087001547.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 11,
+        "name": "Малая куча камней",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/b9198b1e870294886a6157aa11a69e39_3379423852251720706.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 12,
+        "name": "Мельничный механизм",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/2eea1d45f075981e794ce94b9dd42d90_1580180348120860120.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 13,
+        "name": "Растения для сбора",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/7200f7e1f2125fbd514594a932a7e4e4_6945176433015926000.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 14,
+        "name": "Порхающая помидорка",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/41ee0524cb37842bafe7eaa41d0ccaaa_3418700647728966589.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 15,
+        "name": "Геограна",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/b1fabbc5df8d14073a838f982a7459bd_2966279873921855768.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 16,
+        "name": "Фея Электро",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/6c270f45b9ba4ed9066953ed5d5ab346_2372718922632597849.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 17,
+        "name": "Зонд для поиска молнии",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/adb9d067dae8e573a5472f2b36f06785_6141432441871997487.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 18,
+        "name": "Электропроводность",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/c377be8b2a82e263fa273e881f0891a4_3516659129381903432.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 19,
+        "name": "Рукоять меча",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/d34fe9ea58c32af9735d6b2f3b3b3bb0_4311966551856188991.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 20,
+        "name": "Штормовой заслон",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/5be12fc5fcf63867e05f6544e392148c_2634484675773902539.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 21,
+        "name": "Парящий Анемо слайм",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/7fecf717382e3e3dd1b8daa54f47c5f5_2898048564535359983.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 22,
+        "name": "Механические кубы",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ac173ae788e163ae6f1bf7926aeddbeb_2011167414319187784.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 23,
+        "name": "Тёплая фея",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/eab76ba3546da5b1b7613c88e3562ac0_5902146777122976648.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 24,
+        "name": "Зарытый сундук",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/35cf41aad7620ce6d5dc516defb967f7_1898289177128554982.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 25,
+        "name": "Запечатанный сундук",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/cde38783c3e5e6e82c67d680daffcc3a_787663804179528159.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 26,
+        "name": "Головоломка из каменных плит",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/cca73ff542eb5d96fe631aad5df42f41_3802832765324537156.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 27,
+        "name": "Дэнди",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/b75554a86191b22497f451b9b738bd31_2045484428723653293.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 28,
+        "name": "Малыш Кудзирай",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/a91721d80a2f59b3ad1d93b6a837d5b3_4442740558872980165.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 29,
+        "name": "Фантом",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/be2f22c930e6c16545e33394bc4fd1d4_3502444110606306891.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 30,
+        "name": "Питомник в дикой природе",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/9fc9b089786d8df5333a52ae478769b7_1838252382954723085.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 31,
+        "name": "Машина Сагиры",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/a25ae032607543852140fcc4b6c96a95_6786940154050112479.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 32,
+        "name": "Печать каменных колонн",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ab291ab2140f2988db709197789f43eb_36199801299620170.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 33,
+        "name": "Загадка Сумеру",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/7a12733a34841d0e92e562dfa153434e_4586703283400088828.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 34,
+        "name": "Враг (Уникальный)",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/4cca7114e8db044283d84ed3b0b72b06_4019208137763083130.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 35,
+        "name": "Уникальные камни",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/4022104fca211e29c646fa8b270859e1_4727652116295849997.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 36,
+        "name": "Зона Увядания",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/97bc33301b27b25c7eae002d782171e7_3891717411594300594.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 37,
+        "name": "Врата грёз",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/cd5b145d6d1ff0d6dc5e26c7f011b219_4707926802222620127.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 38,
+        "name": "Первозданный обелиск",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/d9289ffc4b8cb437668163e3f77dece9_3561503960247566324.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 39,
+        "name": "Фантомный рисунок",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/1cfdd8ff815ab6edd9473e262528eecf_6495506060846538689.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 40,
+        "name": "Клетка вечного света",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/1f5d0ddc3e16272968329ad7f2707896_6028912104533481561.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 41,
+        "name": "Первозданная искра",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/59c337c1af358772bb2c306e1196ee60_987683629905764226.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 42,
+        "name": "Первозданные песочные часы",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/3223c9186a2052060354ca317ec7c865_7140019533114929495.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 43,
+        "name": "Мини-загадка",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/aeacbcc6ad46920a65f5300f0514fbdd_7773971341258192655.png",
+        "valid": true,
+        "children": [],
+        "point_count": 1
+       },
+       {
+        "id": 44,
+        "name": "Обветшавший обелиск",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/cbff58c33817d3b83b5892999d74ed5a_6270210366195479595.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 45,
+        "name": "Дух предзнаменования ветра",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/3af2f887f0457ddca4579edcf249883e_2062280808352788008.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 46,
+        "name": "Резервуар",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/3ad24ba0f10c1b7696979064151fcb0e_8294020124920423565.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 51,
+        "name": "Чудовище из серых кристаллов",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/85ec0df40716de19a8eda2757b77d410_2405308645291121214.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 52,
+        "name": "Мушка амриты",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/c555be6021ee5a085d26b61ca815c1d2_8776600679570574047.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 53,
+        "name": "Серые кристаллы",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/b9a8ca497d9c41c4a51f7e1d338d7929_5568620791741362101.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 54,
+        "name": "Цветок шуньяты",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/1f43c25e066337788cdf87362cd2592f_6118634859539330614.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 55,
+        "name": "Кори-барабаны",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ed6656596bc88232cac3114b0eb5de55_3507237990446468008.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 56,
+        "name": "Фрукт ниродха",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/657467bcd6427b1f63f23cdfa2e6a685_5479058603886508563.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 57,
+        "name": "Колокол духов",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/6182d8c544fe4ab1c4e831711c178493_7107270756373644290.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 58,
+        "name": "Дерево фраваши",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/27c8e512828f37f1833ff5673b952e5a_4410466871551336007.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 59,
+        "name": "Мушка Хварны",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/24baef553b9b4059119796d848809bea_8746878796795199392.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 60,
+        "name": "Ядро духа",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/343a26b218af2e72dcbbeca2807081ff_740525365485296873.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 61,
+        "name": "Дух лозы",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/157afbef6b4a9f0bcaf727b0def2bbba_593950886881973970.png",
+        "valid": true,
+        "children": [],
+        "point_count": 0
+       },
+       {
+        "id": 0,
+        "name": "",
+        "icon": "",
+        "valid": false,
+        "children": [],
+        "point_count": 1680
+       }
+      ],
+      "point_count": 3600
+     },
+     {
+      "id": 10,
+      "name": "Сложность получения",
+      "icon": "",
+      "valid": true,
+      "children": [
+       {
+        "id": 68,
+        "name": "Низкая",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ddc1f49d40c354bace4836814bd48467_7594386535683114249.jpg",
+        "valid": true,
+        "children": [],
+        "point_count": 1328
+       },
+       {
+        "id": 69,
+        "name": "Средняя",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ddc1f49d40c354bace4836814bd48467_5299206193804572491.jpg",
+        "valid": true,
+        "children": [],
+        "point_count": 475
+       },
+       {
+        "id": 70,
+        "name": "Высокая",
+        "icon": "https://act-webstatic.hoyoverse.com/map_manage/20241114/ddc1f49d40c354bace4836814bd48467_1220699325108856855.jpg",
+        "valid": true,
+        "children": [],
+        "point_count": 195
+       },
+       {
+        "id": 0,
+        "name": "",
+        "icon": "",
+        "valid": false,
+        "children": [],
+        "point_count": 1602
+       }
+      ],
+      "point_count": 3600
+     }
+    ],
+    "recommend_route_list": [],
+    "point_count": 0,
+    "alias_name": "",
+    "item_id": 0,
+    "rec_refresh_hour": 0,
+    "tips": "Эта категория поможет повысить прогресс исследования"
+   }
+  ]
+ }
+}

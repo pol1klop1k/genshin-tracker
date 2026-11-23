@@ -1,0 +1,9 @@
+# Статический CRT и статический OpenCV из vcpkg: итоговый exe не требует
+# VC++ Redistributable и DLL OpenCV на игровом ПК.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+VCPKG_ROOT = { value = "C:\\vcpkg", force = false }
+VCPKGRS_TRIPLET = "x64-windows-static-release"
+LIBCLANG_PATH = { value = "C:\\Program Files\\LLVM\\bin", force = false }
