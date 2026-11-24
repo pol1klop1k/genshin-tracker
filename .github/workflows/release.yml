@@ -57,13 +57,14 @@ jobs:
       # libclang нужен генератору биндингов OpenCV. Предустановленный в образе LLVM
       # бывает старше, чем требует STL из MSVC (STL1000 «expected Clang 22 or newer»),
       # поэтому берётся закреплённая версия: libclang.dll, его import-библиотека
-      # (clang-sys линкуется с ней) и встроенные заголовки.
+      # (clang-sys линкуется с ней), clang.exe (по нему определяются пути заголовков)
+      # и встроенные заголовки.
       - name: Кеш LLVM (восстановление)
         id: llvm-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\llvm
-          key: llvm-${{ env.LLVM_VERSION }}-libclang-2
+          key: llvm-${{ env.LLVM_VERSION }}-libclang-3
 
       - name: LLVM ${{ env.LLVM_VERSION }}
         if: steps.llvm-cache.outputs.cache-hit != 'true'
@@ -75,7 +76,7 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile $archive
           $dest = Join-Path $env:RUNNER_TEMP "llvm"
           New-Item -ItemType Directory -Force $dest | Out-Null
-          tar -xf $archive -C $dest --strip-components 1 --include "$name/bin/libclang.dll" --include "$name/lib/libclang.lib" --include "$name/lib/clang/*"
+          tar -xf $archive -C $dest --strip-components 1 --include "$name/bin/libclang.dll" --include "$name/bin/clang.exe" --include "$name/lib/libclang.lib" --include "$name/lib/clang/*"
           if ($LASTEXITCODE -ne 0) { throw "распаковка LLVM завершилась с кодом $LASTEXITCODE" }
           Remove-Item $archive
 
@@ -92,11 +93,14 @@ jobs:
         shell: pwsh
         run: |
           $bin = Join-Path $env:RUNNER_TEMP "llvm\bin"
-          foreach ($f in "$bin\libclang.dll", "$bin\..\lib\libclang.lib") {
+          foreach ($f in "$bin\libclang.dll", "$bin\clang.exe", "$bin\..\lib\libclang.lib") {
             if (-not (Test-Path $f)) { throw "не найден $f" }
           }
           $bin >> $env:GITHUB_PATH
           "LIBCLANG_PATH=$bin" >> $env:GITHUB_ENV
+          # Пути системных заголовков генератор берёт у clang.exe: без этого находится
+          # предустановленный старый clang и подмешивает заголовки своей версии.
+          "CLANG_PATH=$bin\clang.exe" >> $env:GITHUB_ENV
 
       - name: Кеш vcpkg (восстановление)
         id: vcpkg-cache
