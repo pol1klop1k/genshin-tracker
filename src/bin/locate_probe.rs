@@ -22,11 +22,8 @@ use genshin_tracker::hoyolab::Client;
 use genshin_tracker::locate::categories::default_categories;
 use genshin_tracker::locate::coords::{map_px_to_zoom_px, zoom_factor};
 use genshin_tracker::locate::layers::{decode_file, SURFACE};
-use genshin_tracker::locate::raster::needed_tiles;
+use genshin_tracker::locate::prepare::{ensure_raster, raster_path, tile_store};
 use genshin_tracker::locate::{candidates, minimap, Frame, LayerStore, Raster, SearchParams, Searcher, TileStore};
-
-/// Сторона шаблона миникарты в map px с запасом (≈70 при любом разрешении).
-const TEMPLATE_SIDE_MAX: f64 = 80.0;
 
 #[derive(Parser)]
 #[command(about = "Проверка локализации по миникарте")]
@@ -61,6 +58,12 @@ enum Cmd {
         rect: Option<Rect>,
         #[arg(long, default_value_t = 0.415)]
         ratio_1440: f64,
+    },
+    /// Загрузить данные так же, как приложение (config.toml, кеш API, растр).
+    AppData {
+        /// Принудительно перечитать ответы API.
+        #[arg(long)]
+        refresh: bool,
     },
     /// Вырезать участок поверхности (координаты точек) в PNG, zoom 0.
     Crop {
@@ -104,8 +107,8 @@ fn main() -> Result<()> {
     let client = Client::new("ru-ru");
     let geom = client.map_info(cli.map_id)?;
     let frame = Frame::from_geometry(&geom);
-    let tiles = TileStore::new(&root.join("tiles"), geom.clone(), 0);
-    let raster_path = root.join("search").join(format!("{}_{}.ras", geom.map_id, geom.map_version));
+    let tiles = tile_store(&root, &geom);
+    let raster_path = raster_path(&root, &geom);
 
     match cli.cmd {
         Cmd::Prepare { threads } => {
@@ -117,29 +120,16 @@ fn main() -> Result<()> {
             let cands = candidates::select(&points, &cats, &groups);
             let on_floors = cands.iter().filter(|c| c.floor != SURFACE).count();
             println!("категорий {}, кандидатов {} (на этажах {on_floors})", cats.len(), cands.len());
-
-            let need = needed_tiles(&cands, &frame, |c| TEMPLATE_SIDE_MAX + 2.0 * (c.reach + SearchParams::default().margin));
-            let wanted: Vec<(u32, u32)> = need.iter().filter(|t| t.0 >= 0 && t.1 >= 0).map(|t| (t.0 as u32, t.1 as u32)).collect();
-            let st = tiles.fetch(&client, &wanted, threads, |done, total| {
-                if done % 250 == 0 || done == total {
-                    eprintln!("  тайлы z0: {done}/{total}");
-                }
-            })?;
-            println!("тайлы z0: нужно {}, скачано {}, из кеша {}, пустых {}", wanted.len(), st.downloaded, st.cached, st.empty);
-
             let layers = LayerStore::new(&root.join("floors"), geom.map_id, &groups);
-            let n = layers.fetch_all(&client, threads)?;
-            println!("этажи: {} картинок, скачано новых {n}", layers.floors.len());
-
-            let floor_ids: HashSet<u32> = cands.iter().map(|c| c.floor).filter(|&f| f != SURFACE).collect();
-            let raster = Raster::build(&need, &tiles, &layers, &floor_ids)?;
-            raster.save(&raster_path)?;
+            let (raster, st) = ensure_raster(&client, &root, &geom, &cands, &layers, threads, |m: &str| eprintln!("  {m}"))?;
             println!(
-                "растр: {} тайлов, {} этажей, {:.1} МБ в памяти, {:.1} МБ на диске, {:.1} с → {}",
+                "растр: {} тайлов, {} этажей, {:.1} МБ; пересобран: {}, тайлов скачано {}, этажей {}; {:.1} с → {}",
                 raster.tile_count(),
                 raster.floor_count(),
                 raster.bytes() as f64 / 1_048_576.0,
-                std::fs::metadata(&raster_path)?.len() as f64 / 1_048_576.0,
+                st.rebuilt,
+                st.tiles_downloaded,
+                st.floors_downloaded,
                 t.elapsed().as_secs_f64(),
                 raster_path.display()
             );
@@ -176,6 +166,15 @@ fn main() -> Result<()> {
                     }
                     Err(e) => println!("{}: ошибка: {e:#}", f.display()),
                 }
+            }
+        }
+        Cmd::AppData { refresh } => {
+            let paths = genshin_tracker::app::mapdata::Paths::detect()?;
+            let cfg = genshin_tracker::app::config::Config::load_or_create(&paths.config_file())?;
+            for pass in 1..=2 {
+                let t = Instant::now();
+                let data = genshin_tracker::app::mapdata::load(&paths, &cfg, refresh && pass == 1, |m: &str| eprintln!("  {m}"))?;
+                println!("проход {pass}: кандидатов {}, {} мс", data.searcher.candidates.len(), t.elapsed().as_millis());
             }
         }
         Cmd::Crop { l_x, l_y, r_x, r_y, out } => {

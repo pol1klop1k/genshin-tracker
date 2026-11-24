@@ -124,6 +124,11 @@ impl TileStore {
         }
     }
 
+    /// Тайл известен как пустой (за краем карты), качать его не нужно.
+    pub fn is_known_empty(&self, x: u32, y: u32) -> bool {
+        x >= self.cols || y >= self.rows || self.none_path(x, y).exists()
+    }
+
     /// Тайл в оттенках серого; `None` — тайла нет или он не скачан.
     pub fn load_gray(&self, x: u32, y: u32) -> Result<Option<Mat>> {
         let path = self.png_path(x, y);

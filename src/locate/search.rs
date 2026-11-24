@@ -138,7 +138,7 @@ impl Searcher {
         let mut floors_full: HashMap<u32, Gray> = HashMap::new();
         for h in hits.iter().take(self.params.refine_top) {
             let Some(r) = self.refine(tpl, h.idx, &mut floors_full)? else { continue };
-            if best.map_or(true, |b| r.score > b.score) {
+            if best.is_none_or(|b| r.score > b.score) {
                 best = Some(r);
             }
         }
@@ -227,11 +227,13 @@ impl Searcher {
             (self.tiles.crop(x0, y0, w, w)?, self.frame.map_px_to_pos([x0 as f64, y0 as f64]))
         } else {
             let Some(f) = self.layers.floor(c.floor) else { return Ok(None) };
-            if !floors_full.contains_key(&c.floor) {
-                let img = self.layers.load(f)?.context("картинка этажа не скачана")?;
-                floors_full.insert(c.floor, Gray::from_mat(&to_gray(&img)?)?);
-            }
-            let g = &floors_full[&c.floor];
+            let g = match floors_full.entry(c.floor) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    let img = self.layers.load(f)?.context("картинка этажа не скачана")?;
+                    e.insert(Gray::from_mat(&to_gray(&img)?)?)
+                }
+            };
             let (x0, y0) = ((c.pos[0] - f.overlay.l_x).round() as i32 - w / 2, (c.pos[1] - f.overlay.l_y).round() as i32 - w / 2);
             (g.crop(x0, y0, w, w).to_mat()?, [f.overlay.l_x + x0 as f64, f.overlay.l_y + y0 as f64])
         };

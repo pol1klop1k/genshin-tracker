@@ -8,6 +8,7 @@ pub mod categories;
 pub mod coords;
 pub mod layers;
 pub mod minimap;
+pub mod prepare;
 pub mod raster;
 pub mod search;
 pub mod tiles;

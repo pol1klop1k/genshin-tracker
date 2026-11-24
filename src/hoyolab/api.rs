@@ -166,6 +166,36 @@ pub struct Client {
     lang: String,
 }
 
+/// Публичные эндпоинты карты.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Endpoint {
+    Info,
+    LabelTree,
+    PointList,
+    PointGroup,
+}
+
+impl Endpoint {
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::LabelTree => "label/tree",
+            Self::PointList => "point/list",
+            Self::PointGroup => "v2/map/point_group",
+        }
+    }
+
+    /// Имя файла кеша.
+    pub fn cache_name(self) -> &'static str {
+        match self {
+            Self::Info => "info.json",
+            Self::LabelTree => "label_tree.json",
+            Self::PointList => "point_list.json",
+            Self::PointGroup => "point_group.json",
+        }
+    }
+}
+
 impl Client {
     pub fn new(lang: impl Into<String>) -> Self {
         let agent = ureq::AgentBuilder::new()
@@ -198,21 +228,28 @@ impl Client {
         Ok(body)
     }
 
+    /// Сырой ответ публичного эндпоинта — для кеширования на диске.
+    pub fn body(&self, ep: Endpoint, map_id: u32) -> Result<String> {
+        match ep {
+            Endpoint::PointGroup => self.get_json_text(&format!("{STATIC_ROOT}/{}", ep.path()), ep.path(), map_id),
+            _ => self.get_static(ep.path(), map_id),
+        }
+    }
+
     pub fn map_info(&self, map_id: u32) -> Result<MapGeometry> {
-        parse_map_info(&self.get_static("info", map_id)?)
+        parse_map_info(&self.body(Endpoint::Info, map_id)?)
     }
 
     pub fn label_tree(&self, map_id: u32) -> Result<Vec<Label>> {
-        parse_label_tree(&self.get_static("label/tree", map_id)?)
+        parse_label_tree(&self.body(Endpoint::LabelTree, map_id)?)
     }
 
     pub fn point_list(&self, map_id: u32) -> Result<Vec<Point>> {
-        parse_point_list(&self.get_static("point/list", map_id)?)
+        parse_point_list(&self.body(Endpoint::PointList, map_id)?)
     }
 
     pub fn point_groups(&self, map_id: u32) -> Result<Vec<PointGroup>> {
-        let path = "v2/map/point_group";
-        parse_point_groups(&self.get_json_text(&format!("{STATIC_ROOT}/{path}"), path, map_id)?)
+        parse_point_groups(&self.body(Endpoint::PointGroup, map_id)?)
     }
 
     /// Скачивает файл целиком (картинки этажей).
