@@ -21,6 +21,10 @@ env:
   VCPKG_COMMIT: 277978ad2eddc3b05ecf288dcd33071968cd2f79
   VCPKG_TRIPLET: x64-windows-static-release
   OPENCV_PORT: opencv4[core,calib3d,fs,intrinsics,png,thread]
+  # Меняйте при изменении набора фич OpenCV: ключ кеша не может содержать запятые.
+  OPENCV_CACHE_REV: "1"
+  # Та же версия, что и локально (libclang ≥ 22 нужен для заголовков MSVC 14.5x).
+  LLVM_VERSION: 23.1.6
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -50,20 +54,53 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "Версия сборки: $version"
 
-      - name: LLVM (libclang для генерации биндингов OpenCV)
+      # libclang нужен генератору биндингов OpenCV. Предустановленный в образе LLVM
+      # бывает старше, чем требует STL из MSVC (STL1000 «expected Clang 22 or newer»),
+      # поэтому берётся закреплённая версия: только libclang.dll и встроенные заголовки.
+      - name: Кеш LLVM (восстановление)
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}\llvm
+          key: llvm-${{ env.LLVM_VERSION }}-libclang
+
+      - name: LLVM ${{ env.LLVM_VERSION }}
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          $llvm = "C:\Program Files\LLVM\bin"
-          if (-not (Test-Path "$llvm\libclang.dll")) { choco install llvm -y --no-progress }
-          $llvm >> $env:GITHUB_PATH
-          "LIBCLANG_PATH=$llvm" >> $env:GITHUB_ENV
+          $name = "clang+llvm-$($env:LLVM_VERSION)-x86_64-pc-windows-msvc"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.tar.xz"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$($env:LLVM_VERSION)/$name.tar.xz"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $dest = Join-Path $env:RUNNER_TEMP "llvm"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          tar -xf $archive -C $dest --strip-components 1 --include "$name/bin/libclang.dll" --include "$name/lib/clang/*"
+          if ($LASTEXITCODE -ne 0) { throw "распаковка LLVM завершилась с кодом $LASTEXITCODE" }
+          Remove-Item $archive
 
-      - name: Кеш бинарных пакетов vcpkg
-        uses: actions/cache@v4
+      # Кеши сохраняются сразу, а не в конце job: иначе падение тестов или сборки
+      # выбрасывает уже собранное, и следующий запуск снова качает и собирает всё.
+      - name: Кеш LLVM (сохранение)
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+
+      - name: Подключить libclang
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP "llvm\bin"
+          if (-not (Test-Path "$bin\libclang.dll")) { throw "libclang.dll не найден в $bin" }
+          $bin >> $env:GITHUB_PATH
+          "LIBCLANG_PATH=$bin" >> $env:GITHUB_ENV
+
+      - name: Кеш vcpkg (восстановление)
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\vcpkg-binary-cache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-${{ hashFiles('.github/workflows/release.yml') }}
-          restore-keys: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-${{ env.OPENCV_CACHE_REV }}
 
       - name: vcpkg + OpenCV
         shell: pwsh
@@ -78,6 +115,13 @@ jobs:
           & "$root\vcpkg.exe" install "$($env:OPENCV_PORT):$($env:VCPKG_TRIPLET)" --disable-metrics
           if ($LASTEXITCODE -ne 0) { throw "vcpkg install завершился с кодом $LASTEXITCODE" }
           "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+
+      - name: Кеш vcpkg (сохранение)
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\vcpkg-binary-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - uses: dtolnay/rust-toolchain@stable
 
