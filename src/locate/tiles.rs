@@ -56,10 +56,17 @@ impl TileStore {
         self.dir.join(format!("{x}_{y}.none"))
     }
 
-    /// Докачивает недостающие тайлы в `threads` потоков.
+    /// Докачивает все недостающие тайлы уровня в `threads` потоков.
     pub fn fetch_all(&self, client: &Client, threads: usize, progress: impl Fn(usize, usize) + Sync) -> Result<FetchStats> {
+        let all: Vec<(u32, u32)> = (0..self.rows).flat_map(|y| (0..self.cols).map(move |x| (x, y))).collect();
+        self.fetch(client, &all, threads, progress)
+    }
+
+    /// Докачивает перечисленные тайлы (координаты вне карты пропускаются).
+    pub fn fetch(&self, client: &Client, wanted: &[(u32, u32)], threads: usize, progress: impl Fn(usize, usize) + Sync) -> Result<FetchStats> {
         fs::create_dir_all(&self.dir).with_context(|| format!("создание {}", self.dir.display()))?;
-        let total = (self.cols * self.rows) as usize;
+        let wanted: Vec<(u32, u32)> = wanted.iter().copied().filter(|&(x, y)| x < self.cols && y < self.rows).collect();
+        let total = wanted.len();
         let next = AtomicUsize::new(0);
         let done = AtomicUsize::new(0);
         let stats = Mutex::new(FetchStats::default());
@@ -72,7 +79,7 @@ impl TileStore {
                     if i >= total || first_err.lock().unwrap().is_some() {
                         break;
                     }
-                    let (x, y) = ((i as u32) % self.cols, (i as u32) / self.cols);
+                    let (x, y) = wanted[i];
                     match self.fetch_one(client, x, y) {
                         Ok(kind) => {
                             let mut st = stats.lock().unwrap();

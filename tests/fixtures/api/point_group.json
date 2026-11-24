@@ -1,0 +1,128 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "list": [
+   {
+    "id": 248,
+    "map_id": 2,
+    "name": "",
+    "g_floor_name": "Тейват",
+    "default_floor_index": 0,
+    "underground_entrance_x_pos": -3542.49,
+    "underground_entrance_y_pos": -7072,
+    "floors": [
+     {
+      "id": 372,
+      "floor_name": "Заброшенная железнодорожная станция_B1",
+      "overlay": {
+       "url": "https://act-upload.hoyoverse.com/map_manage/20261104/fcda97115fb7b6b22b761033324aabe5_5320628775370409680.png",
+       "l_x": -3944.5,
+       "l_y": -7382,
+       "r_x": -3195.5,
+       "r_y": -6774,
+       "width": 749,
+       "height": 608
+      },
+      "point_ids": [
+       107135
+      ],
+      "entrance_ids": [
+       106342,
+       106343
+      ],
+      "floor_name_short": "",
+      "game_layer_ids": [],
+      "vertical_space": 0
+     },
+     {
+      "id": 373,
+      "floor_name": "Заброшенная железнодорожная станция_B2",
+      "overlay": {
+       "url": "https://act-upload.hoyoverse.com/map_manage/20261104/d54be9e186bfc7d1b65306a68445dbc6_5671230114906912829.png",
+       "l_x": -3722,
+       "l_y": -7240,
+       "r_x": -3324,
+       "r_y": -6858,
+       "width": 398,
+       "height": 382
+      },
+      "point_ids": [],
+      "entrance_ids": [
+       106353
+      ],
+      "floor_name_short": "B2",
+      "game_layer_ids": [],
+      "vertical_space": 0
+     }
+    ],
+    "provider": "",
+    "weight": 1,
+    "g_floor_group_id": 0
+   },
+   {
+    "id": 235,
+    "map_id": 2,
+    "name": "",
+    "g_floor_name": "",
+    "default_floor_index": 0,
+    "underground_entrance_x_pos": -5212.49,
+    "underground_entrance_y_pos": -7618.75,
+    "floors": [
+     {
+      "id": 349,
+      "floor_name": "Новокитежград",
+      "overlay": {
+       "url": "https://act-upload.hoyoverse.com/map_manage/20261105/9f54ae193444f867d15cee3ef83afbf2_3178456274059034397.png",
+       "l_x": -5903,
+       "l_y": -8186,
+       "r_x": -4423,
+       "r_y": -6798,
+       "width": 1480,
+       "height": 1388
+      },
+      "point_ids": [
+       106636,
+       106637,
+       106425,
+       106424,
+       106423
+      ],
+      "entrance_ids": [
+       106335
+      ],
+      "floor_name_short": "",
+      "game_layer_ids": [],
+      "vertical_space": 0
+     },
+     {
+      "id": 350,
+      "floor_name": "Подземная железнодорожная станция",
+      "overlay": {
+       "url": "https://act-upload.hoyoverse.com/map_manage/20261105/44b9c8020169226b249bd3f808a26451_2909051077392035289.png",
+       "l_x": -5240,
+       "l_y": -7477,
+       "r_x": -4857,
+       "r_y": -7148,
+       "width": 383,
+       "height": 329
+      },
+      "point_ids": [
+       107173,
+       107288
+      ],
+      "entrance_ids": [
+       106220
+      ],
+      "floor_name_short": "B2",
+      "game_layer_ids": [],
+      "vertical_space": 0
+     }
+    ],
+    "provider": "",
+    "weight": 1,
+    "g_floor_group_id": 0
+   }
+  ]
+ }
+}

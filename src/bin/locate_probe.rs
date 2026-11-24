@@ -1,85 +1,88 @@
-//! Этап 0: проверка, что миникарта игры надёжно находится на карте HoYoLAB.
+//! Проверка локализации по миникарте на скриншотах.
 //!
 //! ```text
-//! locate-probe fetch                 # скачать тайлы уровня --zoom
-//! locate-probe build                 # построить индекс признаков
-//! locate-probe selftest --n 100      # синтетическая проверка на вырезах из самой карты
-//! locate-probe locate shot1.png ...  # реальные скриншоты (полный кадр или вырез миникарты)
+//! locate-probe prepare                          # тайлы z0 и этажи вокруг кандидатов → растр поиска
+//! locate-probe locate shot1.png shot2.png ...   # полный кадр игры или вырез миникарты
+//! locate-probe locate --chain shots/*.png       # каждая следующая позиция ищется сначала рядом с прошлой
+//! locate-probe crop -- -4364 -6935 -3721 -6333  # вырез поверхности в PNG
+//! locate-probe diag shot.png --area=x0,y0,x1,y1 # полный перебор масштабов в области
 //! ```
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use opencv::core::{Mat, Point, Rect, Scalar, Size, Vector, CV_8UC1};
+use opencv::core::{Mat, Point, Rect, Size, Vector};
 use opencv::prelude::*;
 use opencv::{imgcodecs, imgproc};
 
 use genshin_tracker::hoyolab::Client;
-use genshin_tracker::locate::coords::{distance, map_px_to_zoom_px, zoom_factor};
-use genshin_tracker::locate::global::LocateParams;
-use genshin_tracker::locate::index::BuildParams;
-use genshin_tracker::locate::{minimap, FeatureIndex, Frame, Locator, TileStore};
+use genshin_tracker::locate::categories::default_categories;
+use genshin_tracker::locate::coords::{map_px_to_zoom_px, zoom_factor};
+use genshin_tracker::locate::layers::{decode_file, SURFACE};
+use genshin_tracker::locate::raster::needed_tiles;
+use genshin_tracker::locate::{candidates, minimap, Frame, LayerStore, Raster, SearchParams, Searcher, TileStore};
+
+/// Сторона шаблона миникарты в map px с запасом (≈70 при любом разрешении).
+const TEMPLATE_SIDE_MAX: f64 = 80.0;
 
 #[derive(Parser)]
-#[command(about = "Проверка локализации по миникарте (этап 0)")]
+#[command(about = "Проверка локализации по миникарте")]
 struct Cli {
-    /// Каталог кеша (тайлы и индекс). По умолчанию %LOCALAPPDATA%\genshin-tracker.
+    /// Каталог кеша. По умолчанию %LOCALAPPDATA%\genshin-tracker.
     #[arg(long, global = true)]
     cache_dir: Option<PathBuf>,
     #[arg(long, global = true, default_value_t = 2)]
     map_id: u32,
-    /// Уровень зума тайлов для индекса (0 — натуральный размер, -1 — вдвое меньше...).
-    #[arg(long, global = true, default_value_t = -2, allow_hyphen_values = true)]
-    zoom: i32,
     #[command(subcommand)]
     cmd: Cmd,
 }
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Скачать тайлы карты.
-    Fetch {
-        #[arg(long, default_value_t = 8)]
+    /// Скачать тайлы z0 и этажи вокруг кандидатов и собрать растр поиска.
+    Prepare {
+        #[arg(long, default_value_t = 12)]
         threads: usize,
     },
-    /// Построить индекс признаков по скачанным тайлам.
-    Build {
-        #[arg(long, default_value_t = 1500)]
-        features_per_block: i32,
-    },
-    /// Синтетическая проверка: случайные вырезы карты как «миникарты».
-    Selftest {
-        #[arg(long, default_value_t = 100)]
-        n: usize,
-        /// Сколько map px видно по ширине миникарты.
-        #[arg(long, default_value_t = 400.0)]
-        view: f64,
-        /// Сторона синтетической миникарты в пикселях экрана.
-        #[arg(long, default_value_t = 212)]
-        side: i32,
-        #[arg(long, default_value_t = 1.0)]
-        query_scale: f64,
-        #[arg(long, default_value_t = 1)]
-        seed: u64,
-        #[arg(long, default_value_t = 0.8)]
-        ratio: f32,
-        #[arg(long, default_value_t = 12)]
-        min_inliers: usize,
-    },
-    /// Локализовать реальные скриншоты.
+    /// Найти игрока и ближайшие точки на скриншотах.
     Locate {
         files: Vec<PathBuf>,
-        /// Прямоугольник миникарты в кадре: x,y,w,h. По умолчанию — расчёт от 1920x1080.
+        /// Начальная позиция для локального поиска: x,y.
+        #[arg(long, value_delimiter = ',', allow_hyphen_values = true)]
+        prior: Option<Vec<f64>>,
+        /// Использовать позицию предыдущего файла как начальную для следующего.
+        #[arg(long)]
+        chain: bool,
+        /// Прямоугольник миникарты в кадре: x,y,w,h.
         #[arg(long, value_parser = parse_rect)]
         rect: Option<Rect>,
-        /// Перебираемые масштабы запроса, через запятую.
-        #[arg(long, default_value = "0.5,0.7,1.0,1.4,2.0", value_delimiter = ',')]
-        scales: Vec<f64>,
-        /// Куда сложить отладочные картинки (вырез + найденный участок карты).
-        #[arg(long, default_value = "debug")]
-        debug_dir: PathBuf,
+        #[arg(long, default_value_t = 0.415)]
+        ratio_1440: f64,
+    },
+    /// Вырезать участок поверхности (координаты точек) в PNG, zoom 0.
+    Crop {
+        #[arg(allow_hyphen_values = true)]
+        l_x: f64,
+        #[arg(allow_hyphen_values = true)]
+        l_y: f64,
+        #[arg(allow_hyphen_values = true)]
+        r_x: f64,
+        #[arg(allow_hyphen_values = true)]
+        r_y: f64,
+        #[arg(long, default_value = "debug/crop.png")]
+        out: PathBuf,
+    },
+    /// Полный перебор масштабов шаблона в области поверхности (zoom 0).
+    Diag {
+        file: PathBuf,
+        #[arg(long, value_delimiter = ',', allow_hyphen_values = true)]
+        area: Vec<f64>,
+        /// Перебираемые отношения «map px на пиксель миникарты».
+        #[arg(long, default_value = "0.3,0.35,0.4,0.45,0.5,0.6", value_delimiter = ',')]
+        ratios: Vec<f64>,
     },
 }
 
@@ -100,209 +103,162 @@ fn main() -> Result<()> {
         .context("не удалось определить каталог кеша")?;
     let client = Client::new("ru-ru");
     let geom = client.map_info(cli.map_id)?;
-    if cli.zoom < geom.min_zoom || cli.zoom > geom.max_zoom {
-        bail!("zoom {} вне диапазона карты {}..{}", cli.zoom, geom.min_zoom, geom.max_zoom);
-    }
     let frame = Frame::from_geometry(&geom);
-    let store = TileStore::new(&root.join("tiles"), geom.clone(), cli.zoom);
-    let index_path = root
-        .join("index")
-        .join(format!("{}_{}_z{}.idx", geom.map_id, geom.map_version, cli.zoom));
-    println!(
-        "карта {} версии {}: {}x{} px, origin {:?}; zoom {} → {}x{} тайлов",
-        geom.map_id, geom.map_version, geom.total_size[0], geom.total_size[1], geom.origin, cli.zoom, store.cols, store.rows
-    );
+    let tiles = TileStore::new(&root.join("tiles"), geom.clone(), 0);
+    let raster_path = root.join("search").join(format!("{}_{}.ras", geom.map_id, geom.map_version));
 
     match cli.cmd {
-        Cmd::Fetch { threads } => {
+        Cmd::Prepare { threads } => {
             let t = Instant::now();
-            let st = store.fetch_all(&client, threads, |done, total| {
-                if done % 200 == 0 || done == total {
-                    eprintln!("  тайлы: {done}/{total}");
+            let tree = client.label_tree(geom.map_id)?;
+            let cats = default_categories(&tree);
+            let points = client.point_list(geom.map_id)?;
+            let groups = client.point_groups(geom.map_id)?;
+            let cands = candidates::select(&points, &cats, &groups);
+            let on_floors = cands.iter().filter(|c| c.floor != SURFACE).count();
+            println!("категорий {}, кандидатов {} (на этажах {on_floors})", cats.len(), cands.len());
+
+            let need = needed_tiles(&cands, &frame, |c| TEMPLATE_SIDE_MAX + 2.0 * (c.reach + SearchParams::default().margin));
+            let wanted: Vec<(u32, u32)> = need.iter().filter(|t| t.0 >= 0 && t.1 >= 0).map(|t| (t.0 as u32, t.1 as u32)).collect();
+            let st = tiles.fetch(&client, &wanted, threads, |done, total| {
+                if done % 250 == 0 || done == total {
+                    eprintln!("  тайлы z0: {done}/{total}");
                 }
             })?;
-            println!("готово за {:.1} с: скачано {}, из кеша {}, пустых {}", t.elapsed().as_secs_f64(), st.downloaded, st.cached, st.empty);
-        }
-        Cmd::Build { features_per_block } => {
-            let t = Instant::now();
-            let params = BuildParams { features_per_block, ..Default::default() };
-            let idx = FeatureIndex::build(&store, params, |done, total| {
-                if done % 50 == 0 || done == total {
-                    eprintln!("  блоки: {done}/{total}");
-                }
-            })?;
-            idx.save(&index_path)?;
-            let size = std::fs::metadata(&index_path)?.len();
+            println!("тайлы z0: нужно {}, скачано {}, из кеша {}, пустых {}", wanted.len(), st.downloaded, st.cached, st.empty);
+
+            let layers = LayerStore::new(&root.join("floors"), geom.map_id, &groups);
+            let n = layers.fetch_all(&client, threads)?;
+            println!("этажи: {} картинок, скачано новых {n}", layers.floors.len());
+
+            let floor_ids: HashSet<u32> = cands.iter().map(|c| c.floor).filter(|&f| f != SURFACE).collect();
+            let raster = Raster::build(&need, &tiles, &layers, &floor_ids)?;
+            raster.save(&raster_path)?;
             println!(
-                "индекс: {} признаков, {:.1} МБ, {:.1} с → {}",
-                idx.len(),
-                size as f64 / 1_048_576.0,
+                "растр: {} тайлов, {} этажей, {:.1} МБ в памяти, {:.1} МБ на диске, {:.1} с → {}",
+                raster.tile_count(),
+                raster.floor_count(),
+                raster.bytes() as f64 / 1_048_576.0,
+                std::fs::metadata(&raster_path)?.len() as f64 / 1_048_576.0,
                 t.elapsed().as_secs_f64(),
-                index_path.display()
+                raster_path.display()
             );
         }
-        Cmd::Selftest { n, view, side, query_scale, seed, ratio, min_inliers } => {
-            let mut loc = load_locator(&index_path)?;
-            let params = LocateParams { query_scale, ratio, min_inliers, ..Default::default() };
-            selftest(&store, &mut loc, n, view, side, params, seed)?;
-        }
-        Cmd::Locate { files, rect, scales, debug_dir } => {
-            let mut loc = load_locator(&index_path)?;
-            std::fs::create_dir_all(&debug_dir)?;
+        Cmd::Locate { files, prior, chain, rect, ratio_1440 } => {
+            let t = Instant::now();
+            let tree = client.label_tree(geom.map_id)?;
+            let cats = default_categories(&tree);
+            let names: HashMap<u32, String> = cats.iter().map(|c| (c.label_id, c.name.clone())).collect();
+            let points = client.point_list(geom.map_id)?;
+            let groups = client.point_groups(geom.map_id)?;
+            let cands = candidates::select(&points, &cats, &groups);
+            let fetched_ms = t.elapsed().as_millis();
+            let t = Instant::now();
+            let raster = Raster::load(&raster_path).context("сначала выполните `prepare`")?;
+            let raster_ms = t.elapsed().as_millis();
+            let layers = LayerStore::new(&root.join("floors"), geom.map_id, &groups);
+            let params = SearchParams { ratio_1440, ..Default::default() };
+            eprintln!(
+                "кандидатов {}, растр {:.1} МБ загружен за {raster_ms} мс (API {fetched_ms} мс), потоков {}",
+                cands.len(),
+                raster.bytes() as f64 / 1_048_576.0,
+                params.threads
+            );
+            let searcher = Searcher::new(cands, raster, frame, tiles, layers, params);
+
+            let mut last = prior.and_then(|p| (p.len() == 2).then(|| [p[0], p[1]]));
             for f in &files {
-                if let Err(e) = locate_file(&store, &mut loc, &frame, f, rect, &scales, &debug_dir) {
-                    println!("{}: ошибка: {e:#}", f.display());
+                match locate_file(&searcher, &names, f, rect, last) {
+                    Ok(fix) => {
+                        if chain {
+                            last = fix.or(last);
+                        }
+                    }
+                    Err(e) => println!("{}: ошибка: {e:#}", f.display()),
                 }
             }
+        }
+        Cmd::Crop { l_x, l_y, r_x, r_y, out } => {
+            let a = frame.pos_to_map_px([l_x, l_y]);
+            let b = frame.pos_to_map_px([r_x, r_y]);
+            let img = tiles.crop(a[0] as i32, a[1] as i32, (b[0] - a[0]) as i32, (b[1] - a[1]) as i32)?;
+            if let Some(dir) = out.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            imgcodecs::imwrite(&out, &img, &Vector::new())?;
+            println!("{}x{} → {}", img.cols(), img.rows(), out.display());
+        }
+        Cmd::Diag { file, area, ratios } => {
+            let &[l_x, l_y, r_x, r_y] = area.as_slice() else { bail!("--area ожидает l_x,l_y,r_x,r_y") };
+            diag(&tiles, &frame, &file, [l_x, l_y, r_x, r_y], &ratios)?;
         }
     }
     Ok(())
 }
 
-fn load_locator(path: &Path) -> Result<Locator> {
-    let t = Instant::now();
-    let idx = FeatureIndex::load(path).context("сначала выполните `fetch` и `build`")?;
-    let n = idx.len();
-    let loc = Locator::new(idx)?;
-    eprintln!("индекс загружен: {n} признаков за {} мс", t.elapsed().as_millis());
-    Ok(loc)
-}
-
-fn selftest(store: &TileStore, loc: &mut Locator, n: usize, view: f64, side: i32, params: LocateParams, seed: u64) -> Result<()> {
-    let mut rng = XorShift(seed.max(1));
-    let k = zoom_factor(store.zoom);
-    let patch = (view * k).round() as i32;
-    let (w, h) = store.size_px();
-    let mask = minimap::mask(side, side)?;
-    let mut errors = Vec::with_capacity(n);
-    let mut times = Vec::with_capacity(n);
-    let mut failed = 0usize;
-    let mut done = 0usize;
-    let mut attempts = 0usize;
-    while done < n && attempts < n * 50 {
-        attempts += 1;
-        let cx = patch + (rng.next() % (w - 2 * patch).max(1) as u64) as i32;
-        let cy = patch + (rng.next() % (h - 2 * patch).max(1) as u64) as i32;
-        let crop = store.crop(cx - patch / 2, cy - patch / 2, patch, patch)?;
-        if !textured(&crop)? {
-            continue;
-        }
-        done += 1;
-        let mut q = Mat::default();
-        imgproc::resize(&crop, &mut q, Size::new(side, side), 0.0, 0.0, imgproc::INTER_AREA)?;
-        add_fake_icons(&mut q, &mut rng)?;
-
-        let t = Instant::now();
-        let fix = loc.locate(&q, &mask, params)?;
-        times.push(t.elapsed().as_secs_f64() * 1000.0);
-        let truth = [cx as f64 / k, cy as f64 / k];
-        match fix {
-            Some(f) => errors.push(distance(f.map_px, truth)),
-            None => {
-                failed += 1;
-                if failed <= 8 {
-                    std::fs::create_dir_all("debug")?;
-                    imgcodecs::imwrite(&format!("debug/selftest_fail_{failed}.png"), &q, &Vector::new())?;
-                }
-            }
-        }
-    }
-
-    errors.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let within = |lim: f64| errors.iter().filter(|e| **e <= lim).count();
-    println!("selftest: {done} проб, view={view} map px, side={side}, {params:?}");
-    println!("  не найдено: {failed}");
-    println!("  ошибка ≤5: {}, ≤15: {}, ≤50: {}, >50: {}", within(5.0), within(15.0), within(50.0), errors.len() - within(50.0));
-    if !errors.is_empty() {
-        println!("  медиана ошибки: {:.1} map px", errors[errors.len() / 2]);
-    }
-    if !times.is_empty() {
-        println!("  время: медиана {:.0} мс, p95 {:.0} мс", times[times.len() / 2], times[times.len() * 95 / 100]);
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn locate_file(
-    store: &TileStore,
-    loc: &mut Locator,
-    frame: &Frame,
-    path: &Path,
-    rect: Option<Rect>,
-    scales: &[f64],
-    debug_dir: &Path,
-) -> Result<()> {
-    let img = imgcodecs::imread(path, imgcodecs::IMREAD_COLOR)?;
+fn locate_file(searcher: &Searcher, names: &HashMap<u32, String>, path: &Path, rect: Option<Rect>, prior: Option<[f64; 2]>) -> Result<Option<[f64; 2]>> {
+    let img = decode_file(path, imgcodecs::IMREAD_COLOR)?;
     if img.empty() {
         bail!("не удалось прочитать изображение");
     }
     let mm = minimap::extract(&img, rect)?;
-    let mask = minimap::mask(mm.cols(), mm.rows())?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-    imgcodecs::imwrite(&debug_dir.join(format!("{stem}_minimap.png")), &mm, &Vector::new())?;
-
     let t = Instant::now();
-    let mut best = None;
-    for &s in scales {
-        let fix = loc.locate(&mm, &mask, LocateParams { query_scale: s, ..Default::default() })?;
-        if let Some(f) = fix {
-            if best.map_or(true, |(_, b): (f64, genshin_tracker::locate::Fix)| f.inliers > b.inliers) {
-                best = Some((s, f));
-            }
-        }
-    }
+    let fix = searcher.search(&mm, img.rows(), prior, &HashSet::new())?;
     let ms = t.elapsed().as_millis();
-    let Some((s, f)) = best else {
-        println!("{stem}: позиция не найдена ({ms} мс на {} масштабов)", scales.len());
-        return Ok(());
+    let Some(fix) = fix else {
+        println!("{stem}: позиция не найдена [{ms} мс]");
+        return Ok(None);
     };
-    let pos = frame.map_px_to_pos(f.map_px);
+    let floor = if fix.floor == SURFACE { "поверхность".to_string() } else { format!("этаж {}", fix.floor) };
+    let near: Vec<String> = fix
+        .nearby
+        .iter()
+        .take(3)
+        .map(|n| format!("{} id={} {:.0} ед.", names.get(&n.label_id).map_or("?", |s| s.as_str()), n.point_id, n.dist))
+        .collect();
     println!(
-        "{stem}: pos=({:.1}, {:.1}) map_px=({:.0}, {:.0}) inliers={}/{} query_scale={s} scale={:.3} angle={:.1}° [{ms} мс]",
-        pos[0], pos[1], f.map_px[0], f.map_px[1], f.inliers, f.good_matches, f.scale, f.angle_deg
+        "{stem}: ({:.0}, {:.0}) {floor} score={:.2} {} поиск, {} канд. [{ms} мс] → {}",
+        fix.player[0],
+        fix.player[1],
+        fix.score,
+        if fix.global { "глобальный" } else { "локальный" },
+        fix.scanned,
+        if near.is_empty() { "рядом нет точек".to_string() } else { near.join("; ") }
     );
-
-    // Участок карты вокруг найденной позиции в том же масштабе, что и миникарта.
-    let z = map_px_to_zoom_px(f.map_px, store.zoom);
-    let side = (mm.cols() as f64 * f.scale).round().max(16.0) as i32;
-    let patch = store.crop(z[0] as i32 - side / 2, z[1] as i32 - side / 2, side, side)?;
-    let mut resized = Mat::default();
-    imgproc::resize(&patch, &mut resized, Size::new(mm.cols(), mm.rows()), 0.0, 0.0, imgproc::INTER_AREA)?;
-    imgcodecs::imwrite(&debug_dir.join(format!("{stem}_map.png")), &resized, &Vector::new())?;
-    Ok(())
+    Ok(Some(fix.player))
 }
 
-fn textured(img: &Mat) -> Result<bool> {
-    let mut mean = Mat::default();
-    let mut std = Mat::default();
-    opencv::core::mean_std_dev(img, &mut mean, &mut std, &opencv::core::no_array())?;
-    let zeros = img.total() as i32 - opencv::core::count_non_zero(img)?;
-    Ok(*std.at::<f64>(0)? > 18.0 && (zeros as f64) < img.total() as f64 * 0.05)
-}
-
-/// Имитация значков на миникарте (телепорты, сундуки, метки заданий).
-fn add_fake_icons(img: &mut Mat, rng: &mut XorShift) -> Result<()> {
-    debug_assert_eq!(img.typ(), CV_8UC1);
-    let (w, h) = (img.cols(), img.rows());
-    for _ in 0..(3 + rng.next() % 4) {
-        let c = Point::new((rng.next() % w as u64) as i32, (rng.next() % h as u64) as i32);
-        let r = 5 + (rng.next() % 6) as i32;
-        let v = (rng.next() % 256) as f64;
-        imgproc::circle(img, c, r, Scalar::all(v), -1, imgproc::LINE_AA, 0)?;
+/// Полный перебор масштабов шаблона в прямоугольнике поверхности: отделяет
+/// «нет на карте» от «не тот масштаб».
+fn diag(tiles: &TileStore, frame: &Frame, file: &Path, area: [f64; 4], ratios: &[f64]) -> Result<()> {
+    let img = decode_file(file, imgcodecs::IMREAD_COLOR)?;
+    let mm = minimap::to_gray(&minimap::extract(&img, None)?)?;
+    let side = (mm.cols().min(mm.rows()) as f64 * 0.6) as i32;
+    let tpl = Mat::roi(&mm, Rect::new((mm.cols() - side) / 2, (mm.rows() - side) / 2, side, side))?.try_clone()?;
+    let k = zoom_factor(tiles.zoom);
+    let a = map_px_to_zoom_px(frame.pos_to_map_px([area[0], area[1]]), tiles.zoom);
+    let b = map_px_to_zoom_px(frame.pos_to_map_px([area[2], area[3]]), tiles.zoom);
+    let target = tiles.crop(a[0] as i32, a[1] as i32, (b[0] - a[0]) as i32, (b[1] - a[1]) as i32)?;
+    let mut results = Vec::new();
+    for &r in ratios {
+        let ts = (tpl.cols() as f64 * r * k).round() as i32;
+        if ts < 16 || ts >= target.cols() || ts >= target.rows() {
+            continue;
+        }
+        let mut t = Mat::default();
+        imgproc::resize(&tpl, &mut t, Size::new(ts, ts), 0.0, 0.0, imgproc::INTER_AREA)?;
+        let mut res = Mat::default();
+        imgproc::match_template_def(&target, &t, &mut res, imgproc::TM_CCOEFF_NORMED)?;
+        let mut max_v = 0.0;
+        let mut max_l = Point::default();
+        opencv::core::min_max_loc(&res, None, Some(&mut max_v), None, Some(&mut max_l), &opencv::core::no_array())?;
+        let pos = [area[0] + (max_l.x as f64 + ts as f64 / 2.0) / k, area[1] + (max_l.y as f64 + ts as f64 / 2.0) / k];
+        results.push((max_v, r, pos));
+    }
+    results.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (score, r, pos) in results {
+        println!("{score:.3}  r={r:<5} pos=({:.0}, {:.0})", pos[0], pos[1]);
     }
     Ok(())
-}
-
-struct XorShift(u64);
-
-impl XorShift {
-    fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
 }

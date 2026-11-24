@@ -20,7 +20,7 @@ dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["json"] }
-opencv = { version = "0.102", default-features = false, features = ["imgproc", "imgcodecs", "features2d", "calib3d", "flann"] }
+opencv = { version = "0.102", default-features = false, features = ["imgproc", "imgcodecs"] }
 
 [profile.release]
 opt-level = 3

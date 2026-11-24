@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+pub const STATIC_ROOT: &str = "https://sg-public-api-static.hoyolab.com/common/map_user/ys_obc";
 pub const STATIC_BASE: &str = "https://sg-public-api-static.hoyolab.com/common/map_user/ys_obc/v1/map";
 pub const TILE_BASE: &str = "https://act-webstatic.hoyoverse.com/map_manage/map";
 pub const APP_SN: &str = "ys_obc";
@@ -95,6 +96,47 @@ struct PointListData {
     point_list: Vec<Point>,
 }
 
+/// Многоуровневая локация (подземелье, многоэтажный город) с этажами.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PointGroup {
+    pub id: u32,
+    #[serde(default)]
+    pub g_floor_name: String,
+    #[serde(default)]
+    pub floors: Vec<Floor>,
+}
+
+/// Этаж многоуровневой локации: собственная картинка карты и свои точки.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Floor {
+    pub id: u32,
+    pub floor_name: String,
+    pub overlay: Option<Overlay>,
+    #[serde(default)]
+    pub point_ids: Vec<u64>,
+}
+
+/// Картинка этажа и её привязка: углы `(l_x, l_y)`–`(r_x, r_y)` в координатах точек.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Overlay {
+    pub url: String,
+    pub l_x: f64,
+    pub l_y: f64,
+    pub r_x: f64,
+    pub r_y: f64,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct PointGroupData {
+    list: Vec<PointGroup>,
+}
+
+pub fn parse_point_groups(body: &str) -> Result<Vec<PointGroup>> {
+    Ok(parse_envelope::<PointGroupData>(body)?.list)
+}
+
 pub fn parse_map_info(body: &str) -> Result<MapGeometry> {
     let data: InfoData = parse_envelope(body)?;
     let mut geom = data.info.detail_v2;
@@ -135,16 +177,25 @@ impl Client {
     }
 
     fn get_static(&self, path: &str, map_id: u32) -> Result<String> {
-        let url = format!("{STATIC_BASE}/{path}");
+        self.get_json_text(&format!("{STATIC_BASE}/{path}"), path, map_id)
+    }
+
+    fn get_json_text(&self, url: &str, path: &str, map_id: u32) -> Result<String> {
         let resp = self
             .agent
-            .get(&url)
+            .get(url)
             .query("map_id", &map_id.to_string())
             .query("app_sn", APP_SN)
             .query("lang", &self.lang)
             .call()
             .with_context(|| format!("запрос {path} (map_id={map_id})"))?;
-        resp.into_string().with_context(|| format!("чтение ответа {path}"))
+        // into_string() ограничен 10 МБ, а список точек Тейвата больше.
+        let mut body = String::new();
+        resp.into_reader()
+            .take(256 * 1024 * 1024)
+            .read_to_string(&mut body)
+            .with_context(|| format!("чтение ответа {path}"))?;
+        Ok(body)
     }
 
     pub fn map_info(&self, map_id: u32) -> Result<MapGeometry> {
@@ -157,6 +208,19 @@ impl Client {
 
     pub fn point_list(&self, map_id: u32) -> Result<Vec<Point>> {
         parse_point_list(&self.get_static("point/list", map_id)?)
+    }
+
+    pub fn point_groups(&self, map_id: u32) -> Result<Vec<PointGroup>> {
+        let path = "v2/map/point_group";
+        parse_point_groups(&self.get_json_text(&format!("{STATIC_ROOT}/{path}"), path, map_id)?)
+    }
+
+    /// Скачивает файл целиком (картинки этажей).
+    pub fn download(&self, url: &str) -> Result<Vec<u8>> {
+        let resp = self.agent.get(url).call().with_context(|| format!("загрузка {url}"))?;
+        let mut buf = Vec::with_capacity(256 * 1024);
+        resp.into_reader().take(64 * 1024 * 1024).read_to_end(&mut buf)?;
+        Ok(buf)
     }
 
     /// Скачивает PNG тайла. `Ok(None)` — тайла нет (за пределами карты).
@@ -205,6 +269,16 @@ mod tests {
         assert_eq!(pts.len(), 5);
         assert_eq!(pts[0].id, 107746);
         assert_eq!(pts[0].x_pos, -4710.125);
+    }
+
+    #[test]
+    fn parses_point_groups() {
+        let groups = parse_point_groups(&fixture("point_group.json")).unwrap();
+        let floor = groups.iter().flat_map(|g| &g.floors).find(|f| f.id == 349).expect("этаж Новокитежграда");
+        let o = floor.overlay.as_ref().unwrap();
+        assert_eq!((o.width, o.height), (1480, 1388));
+        assert!(((o.r_x - o.l_x) - o.width as f64).abs() < 1.0, "1 px картинки = 1 единица координат");
+        assert!(!floor.point_ids.is_empty());
     }
 
     #[test]
