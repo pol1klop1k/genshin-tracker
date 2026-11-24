@@ -1,0 +1,135 @@
+# Релиз по тегу: git tag v0.0.1 && git push origin v0.0.1
+# Собирает статический genshin-tracker.exe (OpenCV из vcpkg, статический CRT),
+# прогоняет тесты и публикует GitHub Release с exe и его SHA-256.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  # Ручной запуск: та же сборка, exe прикладывается к запуску как артефакт, без релиза.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Тот же коммит vcpkg, на котором собиралось локально: одинаковая версия OpenCV.
+  VCPKG_COMMIT: 277978ad2eddc3b05ecf288dcd33071968cd2f79
+  VCPKG_TRIPLET: x64-windows-static-release
+  OPENCV_PORT: opencv4[core,calib3d,fs,intrinsics,png,thread]
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Версия из тега
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+            if ($tag -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') {
+              throw "Тег '$tag' не похож на версию вида v1.2.3"
+            }
+            $version = $Matches[1]
+          } else {
+            $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          }
+          # Версия exe берётся из тега; Cargo.toml в репозитории не меняется.
+          (Get-Content Cargo.toml -Raw) -replace '(?m)^version = ".*"', "version = `"$version`"" | Set-Content Cargo.toml -NoNewline
+          # Та же версия в Cargo.lock, иначе --locked откажется собирать.
+          (Get-Content Cargo.lock -Raw) -replace '(name = "genshin-tracker"\r?\nversion = ")[^"]+"', "`${1}$version`"" | Set-Content Cargo.lock -NoNewline
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Версия сборки: $version"
+
+      - name: LLVM (libclang для генерации биндингов OpenCV)
+        shell: pwsh
+        run: |
+          $llvm = "C:\Program Files\LLVM\bin"
+          if (-not (Test-Path "$llvm\libclang.dll")) { choco install llvm -y --no-progress }
+          $llvm >> $env:GITHUB_PATH
+          "LIBCLANG_PATH=$llvm" >> $env:GITHUB_ENV
+
+      - name: Кеш бинарных пакетов vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\vcpkg-binary-cache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-${{ hashFiles('.github/workflows/release.yml') }}
+          restore-keys: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-
+
+      - name: vcpkg + OpenCV
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $cache = Join-Path $env:RUNNER_TEMP "vcpkg-binary-cache"
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          git clone --quiet https://github.com/microsoft/vcpkg.git $root
+          git -C $root checkout --quiet $env:VCPKG_COMMIT
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$cache,readwrite"
+          & "$root\vcpkg.exe" install "$($env:OPENCV_PORT):$($env:VCPKG_TRIPLET)" --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install завершился с кодом $LASTEXITCODE" }
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Кеш cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Тесты
+        run: cargo test --release --locked
+
+      - name: Сборка
+        run: cargo build --release --locked --bin genshin-tracker
+
+      - name: Проверка зависимостей exe
+        shell: pwsh
+        run: |
+          $exe = "target\release\genshin-tracker.exe"
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+            Where-Object FullName -match 'Hostx64\\x64' | Select-Object -First 1
+          if ($dumpbin) {
+            $deps = & $dumpbin.FullName /dependents $exe | Select-String '\.dll' | ForEach-Object { $_.Line.Trim() }
+            $deps
+            # В exe не должно быть зависимостей от OpenCV и VC++ Redistributable.
+            $bad = $deps | Where-Object { $_ -match 'opencv|vcruntime|msvcp' }
+            if ($bad) { throw "exe зависит от несистемных DLL: $bad" }
+          }
+
+      - name: Упаковка
+        id: pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\genshin-tracker.exe dist\genshin-tracker.exe
+          $hash = (Get-FileHash dist\genshin-tracker.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  genshin-tracker.exe" | Set-Content dist\genshin-tracker.exe.sha256 -NoNewline
+          "SHA-256: $hash"
+
+      - name: Артефакт (ручной запуск)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: genshin-tracker-${{ steps.version.outputs.version }}
+          path: dist/*
+
+      - name: Релиз
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: genshin-tracker ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/genshin-tracker.exe
+            dist/genshin-tracker.exe.sha256

@@ -76,6 +76,19 @@ cargo build --release
 cargo test --release
 ```
 
+### Релизы
+
+Релиз собирает GitHub Actions ([release.yml](.github/workflows/release.yml)) при пуше тега вида `v1.2.3`:
+
+```powershell
+git tag v0.0.1
+git push origin v0.0.1
+```
+
+Workflow собирает OpenCV через vcpkg (тот же коммит vcpkg, что и локально), прогоняет тесты и собирает `genshin-tracker.exe` с версией из тега. Затем проверяет, что exe не зависит от несистемных DLL, и создаёт GitHub Release с exe и файлом `.sha256`. Тег с суффиксом (`v0.2.0-beta.1`) публикуется как пре-релиз.
+
+Первая сборка идёт ~20–30 минут (OpenCV), следующие быстрее: vcpkg и cargo берутся из кеша. Ручной запуск (Actions → release → Run workflow) собирает exe как артефакт запуска, без релиза.
+
 `locate-probe` — утилита для проверки распознавания на скриншотах:
 
 ```powershell
