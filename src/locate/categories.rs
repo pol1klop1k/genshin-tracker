@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn world_quests_excluded_puzzles_included() {
-        let label = |id, name: &str| Label { id, name: name.into(), parent_id: 0, point_count: 1, children: vec![] };
+        let label = |id, name: &str| Label { id, name: name.into(), icon: String::new(), parent_id: 0, point_count: 1, children: vec![] };
         let tree = vec![
             Label { children: vec![label(LABEL_WORLD_QUESTS, "Задания мира"), label(LABEL_TOTEM_TRIAL, "Тотемное испытание")], ..label(51, "Опыт") },
             Label { children: vec![label(64, "Испытание на время")], ..label(GROUP_PUZZLES, "Сокровища с загадкой") },

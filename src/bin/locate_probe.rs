@@ -71,6 +71,16 @@ enum Cmd {
         #[arg(long)]
         refresh: bool,
     },
+    /// Нарисовать варианты плашки в PNG (для проверки внешнего вида без игры).
+    OverlayPreview {
+        /// Точка для фрагмента карты (id точки HoYoLAB).
+        #[arg(long, default_value_t = 106246)]
+        point: u64,
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
+        #[arg(long, default_value = "debug/overlay")]
+        out: PathBuf,
+    },
     /// Вырезать участок поверхности (координаты точек) в PNG, zoom 0.
     Crop {
         #[arg(allow_hyphen_values = true)]
@@ -205,6 +215,44 @@ fn main() -> Result<()> {
                 let t = Instant::now();
                 let data = genshin_tracker::app::mapdata::load(&paths, &cfg, refresh && pass == 1, |m: &str| eprintln!("  {m}"))?;
                 println!("проход {pass}: кандидатов {}, {} мс", data.searcher.candidates.len(), t.elapsed().as_millis());
+            }
+        }
+        Cmd::OverlayPreview { point, scale, out } => {
+            use genshin_tracker::app::{icons::IconStore, overlay, snippet, tray::Kind};
+            std::fs::create_dir_all(&out)?;
+            let tree = client.label_tree(geom.map_id)?;
+            let names: HashMap<u32, String> = tree.iter().flat_map(|g| g.children.iter()).map(|l| (l.id, l.name.clone())).collect();
+            let groups = client.point_groups(geom.map_id)?;
+            let points = client.point_list(geom.map_id)?;
+            let p = points.iter().find(|p| p.id == point).context("точка не найдена")?;
+            let icons = IconStore::new(root.join("icons"), &tree);
+            icons.fetch(&client, &[p.label_id], 2)?;
+            let icon = icons.load(p.label_id);
+            let layers = LayerStore::new(&root.join("floors"), geom.map_id, &groups);
+            let spec = snippet::SnippetSpec {
+                point: [p.x_pos, p.y_pos],
+                floor: SURFACE,
+                player: [p.x_pos + 4.0, p.y_pos + 2.0],
+                icon: icon.as_ref(),
+                size: overlay::image_size(scale),
+                width_units: 230.0,
+                ui_scale: scale,
+            };
+            let img = snippet::render(&tiles, &layers, &frame, &spec)?;
+            let name = names.get(&p.label_id).cloned().unwrap_or_default();
+            let cases = [
+                ("success", Kind::Success, format!("Отмечено: {name}"), "3 ед. от вас · рядом ещё 1".to_string(), Some(img)),
+                ("warning", Kind::Warning, "Позиция не определена".into(), "Рядом нет неотмеченных точек".into(), None),
+                ("error", Kind::Error, "HoYoLAB".into(), "HoYoLAB не принял cookie: обновите их через меню".into(), None),
+                ("info", Kind::Info, "genshin-tracker запущен".into(), "F8 — отметить, Shift+F8 — отменить".into(), None),
+            ];
+            for (file, kind, title, text, image) in cases {
+                let panel = overlay::render_panel(&overlay::PanelSpec { kind, title, text, image }, scale, 4.0)?;
+                for (bg_name, bg) in [("dark", (0x2B, 0x3A, 0x55)), ("light", (0xD8, 0xE4, 0xEE))] {
+                    let path = out.join(format!("{file}_{bg_name}.png"));
+                    overlay::save_png(&panel, &path, bg)?;
+                }
+                println!("{file}: {}x{}", panel.w, panel.h);
             }
         }
         Cmd::Crop { l_x, l_y, r_x, r_y, out } => {

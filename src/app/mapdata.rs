@@ -11,7 +11,8 @@ use super::config::{categories_reference, Config};
 use crate::hoyolab::api::{parse_label_tree, parse_map_info, parse_point_groups, parse_point_list, Endpoint};
 use crate::hoyolab::{Client, MapGeometry};
 use crate::locate::prepare::{ensure_raster, tile_store};
-use crate::locate::{candidates, Frame, LayerStore, SearchParams, Searcher};
+use super::icons::IconStore;
+use crate::locate::{candidates, Frame, LayerStore, SearchParams, Searcher, TileStore};
 use crate::log;
 
 /// Карта Тейвата; подземные локации — этажи внутри неё.
@@ -21,9 +22,14 @@ const API_TTL: Duration = Duration::from_secs(24 * 3600);
 
 pub struct MapData {
     pub geom: MapGeometry,
+    pub frame: Frame,
     /// Названия всех категорий по id (для уведомлений).
     pub names: HashMap<u32, String>,
     pub searcher: Searcher,
+    /// Для фрагмента карты на плашке: цветные тайлы, этажи и значки категорий.
+    pub tiles: TileStore,
+    pub layers: LayerStore,
+    pub icons: IconStore,
 }
 
 pub struct Paths {
@@ -91,9 +97,9 @@ pub fn load(paths: &Paths, cfg: &Config, refresh: bool, progress: impl Fn(&str) 
     };
     let tree = parse_label_tree(&cached_body(&client, &api_dir, Endpoint::LabelTree, refresh)?)?;
     let groups = parse_point_groups(&cached_body(&client, &api_dir, Endpoint::PointGroup, refresh)?)?;
+    let cats = cfg.categories(&tree);
     let cands = {
         let points = parse_point_list(&cached_body(&client, &api_dir, Endpoint::PointList, refresh)?)?;
-        let cats = cfg.categories(&tree);
         let _ = std::fs::write(paths.config.join("categories.txt"), categories_reference(&tree, &cats));
         candidates::select(&points, &cats, &groups)
     };
@@ -107,6 +113,14 @@ pub fn load(paths: &Paths, cfg: &Config, refresh: bool, progress: impl Fn(&str) 
     }
     let params = SearchParams { ratio_1440: cfg.ratio_1440, ..Default::default() };
     log!("данные карты: версия {}, кандидатов {}, растр {:.1} МБ", geom.map_version, cands.len(), raster.bytes() as f64 / 1_048_576.0);
-    let searcher = Searcher::new(cands, raster, Frame::from_geometry(&geom), tile_store(&paths.cache, &geom), layers, params);
-    Ok(MapData { geom, names, searcher })
+    let icons = IconStore::new(paths.cache.join("icons"), &tree);
+    let labels: Vec<u32> = cats.iter().map(|c| c.label_id).collect();
+    match icons.fetch(&client, &labels, threads) {
+        Ok(0) => {}
+        Ok(n) => log!("скачано значков категорий: {n}"),
+        Err(e) => log!("значки категорий: {e:#}"),
+    }
+    let frame = Frame::from_geometry(&geom);
+    let searcher = Searcher::new(cands, raster, frame, tile_store(&paths.cache, &geom), layers.clone(), params);
+    Ok(MapData { tiles: tile_store(&paths.cache, &geom), geom, frame, names, searcher, layers, icons })
 }

@@ -27,6 +27,7 @@ pub struct FloorImage {
     pub overlay: Overlay,
 }
 
+#[derive(Clone)]
 pub struct LayerStore {
     pub floors: Vec<FloorImage>,
     dir: PathBuf,

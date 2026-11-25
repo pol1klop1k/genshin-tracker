@@ -3,8 +3,11 @@
 pub mod capture;
 pub mod config;
 pub mod hotkey;
+pub mod icons;
 pub mod log;
 pub mod mapdata;
+pub mod overlay;
 pub mod secrets;
+pub mod snippet;
 pub mod tray;
 pub mod worker;

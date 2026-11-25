@@ -29,6 +29,8 @@ pub const CMD_REFRESH: u32 = 101;
 pub const CMD_CONFIG: u32 = 102;
 pub const CMD_LOG: u32 = 103;
 pub const CMD_EXIT: u32 = 104;
+pub const CMD_KEY_MARK: u32 = 105;
+pub const CMD_KEY_UNDO: u32 = 106;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -88,20 +90,57 @@ pub fn remove_icon(hwnd: HWND) {
     }
 }
 
-/// Отправляет уведомления из любого потока: хранит окно как число, потому что
-/// `HWND` не `Send`.
+/// Отправляет уведомления из любого потока: хранит окна как числа, потому что
+/// `HWND` не `Send`. Если задано окно плашки — показывает плашку, иначе
+/// обычное уведомление Windows.
 #[derive(Clone, Copy)]
 pub struct Notifier {
     hwnd: isize,
+    overlay: isize,
     sound: bool,
+    seconds: f64,
 }
 
 impl Notifier {
-    pub fn new(hwnd: HWND, sound: bool) -> Self {
-        Self { hwnd: hwnd.0 as isize, sound }
+    /// `overlay` — окно плашки (`None` — уведомления Windows).
+    pub fn new(hwnd: HWND, overlay: Option<HWND>, sound: bool, seconds: f64) -> Self {
+        Self { hwnd: hwnd.0 as isize, overlay: overlay.map_or(0, |h| h.0 as isize), sound, seconds }
+    }
+
+    /// Масштаб и размер фрагмента карты для плашки (если плашка включена).
+    pub fn image_size(&self) -> Option<(f64, opencv::core::Size)> {
+        (self.overlay != 0).then(|| {
+            let s = super::overlay::ui_scale();
+            (s, super::overlay::image_size(s))
+        })
     }
 
     pub fn notify(&self, kind: Kind, title: &str, text: &str) {
+        self.notify_image(kind, title, text, None);
+    }
+
+    /// Уведомление с фрагментом карты (показывается только на плашке).
+    pub fn notify_image(&self, kind: Kind, title: &str, text: &str, image: Option<opencv::core::Mat>) {
+        if self.overlay != 0 {
+            let spec = super::overlay::PanelSpec { kind, title: title.to_string(), text: text.to_string(), image };
+            match super::overlay::render_panel(&spec, super::overlay::ui_scale(), self.seconds) {
+                Ok(panel) => {
+                    let ptr = Box::into_raw(Box::new(panel));
+                    let sent = unsafe { PostMessageW(Some(HWND(self.overlay as *mut _)), super::overlay::WM_OVERLAY_SHOW, WPARAM(0), LPARAM(ptr as isize)) };
+                    if sent.is_err() {
+                        // SAFETY: сообщение не ушло — владение осталось у нас.
+                        drop(unsafe { Box::from_raw(ptr) });
+                    }
+                }
+                Err(e) => crate::log!("плашка не нарисована: {e:#}"),
+            }
+        } else {
+            self.balloon(kind, title, text);
+        }
+        self.beep(kind);
+    }
+
+    fn balloon(&self, kind: Kind, title: &str, text: &str) {
         let mut nid = base_data(HWND(self.hwnd as *mut _));
         nid.uFlags = NIF_INFO;
         copy_wide(&mut nid.szInfoTitle, title);
@@ -116,6 +155,9 @@ impl Notifier {
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
         }
+    }
+
+    fn beep(&self, kind: Kind) {
         if self.sound {
             let beep = match kind {
                 Kind::Success => Some(MB_OK),
@@ -138,8 +180,18 @@ impl Notifier {
     }
 }
 
+/// Меняет подсказку значка в трее.
+pub fn set_tip(hwnd: HWND, tip: &str) {
+    let mut nid = base_data(hwnd);
+    nid.uFlags = NIF_TIP;
+    copy_wide(&mut nid.szTip, tip);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
 /// Показывает меню трея у курсора и возвращает выбранную команду (0 — ничего).
-pub fn show_menu(hwnd: HWND, has_cookie: bool, status: &str) -> u32 {
+pub fn show_menu(hwnd: HWND, has_cookie: bool, status: &str, mark_key: &str, undo_key: &str) -> u32 {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return 0 };
         let status = HSTRING::from(status);
@@ -147,6 +199,11 @@ pub fn show_menu(hwnd: HWND, has_cookie: bool, status: &str) -> u32 {
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let cookie_label = if has_cookie { w!("Обновить cookie HoYoLAB из буфера обмена") } else { w!("Вставить cookie HoYoLAB из буфера обмена") };
         let _ = AppendMenuW(menu, MF_STRING, CMD_COOKIE as usize, cookie_label);
+        let mark_label = HSTRING::from(format!("Клавиша отметки: {mark_key} — изменить…"));
+        let undo_label = HSTRING::from(format!("Клавиша отмены: {undo_key} — изменить…"));
+        let _ = AppendMenuW(menu, MF_STRING, CMD_KEY_MARK as usize, PCWSTR(mark_label.as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, CMD_KEY_UNDO as usize, PCWSTR(undo_label.as_ptr()));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, CMD_REFRESH as usize, w!("Обновить данные карты"));
         let _ = AppendMenuW(menu, MF_STRING, CMD_CONFIG as usize, w!("Открыть папку настроек"));
         let _ = AppendMenuW(menu, MF_STRING, CMD_LOG as usize, w!("Открыть лог"));

@@ -66,6 +66,9 @@ struct InfoRaw {
 pub struct Label {
     pub id: u32,
     pub name: String,
+    /// URL значка категории (PNG с прозрачностью).
+    #[serde(default)]
+    pub icon: String,
     pub parent_id: u32,
     #[serde(default)]
     pub point_count: u32,

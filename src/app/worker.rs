@@ -238,8 +238,26 @@ impl Worker {
             if fix.global { "глобальный" } else { "локальный" },
             t.elapsed().as_millis()
         );
-        let tail = if more > 0 { format!(" Рядом ещё {more} — нажмите ещё раз.") } else { String::new() };
-        self.notifier.notify(Kind::Success, &format!("Отмечено: {name}"), &format!("{:.0} ед. от вас{floor}.{tail}", target.dist));
+        let tail = if more > 0 { format!(" · рядом ещё {more}") } else { String::new() };
+        let image = self.snippet(&target, fix.floor, fix.player);
+        self.notifier.notify_image(Kind::Success, &format!("Отмечено: {name}"), &format!("{:.0} ед. от вас{floor}{tail}", target.dist), image);
+    }
+
+    /// Фрагмент карты вокруг отмеченной точки для плашки (`None` — плашка выключена
+    /// или картинку собрать не удалось: отметка от этого не зависит).
+    fn snippet(&self, target: &crate::locate::Nearby, floor: u32, player: [f64; 2]) -> Option<opencv::core::Mat> {
+        let (scale, size) = self.notifier.image_size()?;
+        let data = self.data.as_ref()?;
+        let c = data.searcher.candidates.iter().find(|c| c.point_id == target.point_id && c.floor == floor)?;
+        let icon = data.icons.load(target.label_id);
+        let spec = super::snippet::SnippetSpec { point: c.pos, floor, player, icon: icon.as_ref(), size, width_units: 230.0, ui_scale: scale };
+        match super::snippet::render(&data.tiles, &data.layers, &data.frame, &spec) {
+            Ok(img) => Some(img),
+            Err(e) => {
+                log!("фрагмент карты: {e:#}");
+                None
+            }
+        }
     }
 
     fn undo(&mut self) {

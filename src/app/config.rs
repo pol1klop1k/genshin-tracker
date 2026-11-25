@@ -13,13 +13,21 @@ use crate::hoyolab::Label;
 
 pub const DEFAULT_TEXT: &str = r#"# Настройки genshin-tracker. После изменения перезапустите приложение.
 
-# Горячие клавиши: F1–F24, A–Z, 0–9, а также модификаторы Ctrl, Alt, Shift, Win через «+».
+# Горячие клавиши: F1–F24, A–Z, 0–9, Num0–Num9, Insert, Delete, Home, End, PageUp, PageDown,
+# Pause, Backquote и др., а также модификаторы Ctrl, Alt, Shift, Win через «+».
+# Удобнее менять через меню значка в трее: «Клавиша отметки… — изменить».
 # Клавиша перехватывается глобально, поэтому выбирайте ту, что не занята в игре.
 hotkey_mark = "F8"
 hotkey_undo = "Shift+F8"
 
-# Звук при отметке и при ошибке (уведомления Windows в полноэкранной игре часто скрыты).
+# Звук при отметке и при ошибке.
 sound = true
+
+# Плашка справа снизу с участком карты вместо уведомлений Windows
+# (уведомления Windows в игре скрываются режимом «Не беспокоить»).
+overlay = true
+# Сколько секунд показывать плашку.
+overlay_seconds = 4.0
 
 # Через сколько минут без нажатий выгружать данные карты из памяти.
 idle_unload_minutes = 15
@@ -53,6 +61,8 @@ pub struct Config {
     pub hotkey_mark: String,
     pub hotkey_undo: String,
     pub sound: bool,
+    pub overlay: bool,
+    pub overlay_seconds: f64,
     pub idle_unload_minutes: u64,
     pub ratio_1440: f64,
     pub minimap_rect: Option<[i32; 4]>,
@@ -74,6 +84,8 @@ impl Default for Config {
             hotkey_mark: "F8".into(),
             hotkey_undo: "Shift+F8".into(),
             sound: true,
+            overlay: true,
+            overlay_seconds: 4.0,
             idle_unload_minutes: 15,
             ratio_1440: 0.415,
             minimap_rect: None,
@@ -87,6 +99,9 @@ impl Default for Config {
 impl Config {
     pub fn parse(text: &str) -> Result<Self> {
         let cfg: Config = toml::from_str(text).context("ошибка в config.toml")?;
+        if !(0.5..=30.0).contains(&cfg.overlay_seconds) {
+            bail!("overlay_seconds = {} вне пределов 0.5–30", cfg.overlay_seconds);
+        }
         if !(0.05..=5.0).contains(&cfg.ratio_1440) {
             bail!("ratio_1440 = {} вне разумных пределов 0.05–5", cfg.ratio_1440);
         }
@@ -124,6 +139,56 @@ impl Config {
     }
 }
 
+/// Записывает `key = value` в config.toml, сохраняя остальной текст и
+/// комментарии: заменяет строку с этим ключом или добавляет её перед первой
+/// секцией. `value` — готовое TOML-значение (строка уже в кавычках).
+pub fn set_value(path: &Path, key: &str, value: &str) -> Result<()> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let updated = with_value(&text, key, value);
+    // Проверяем, что результат по-прежнему читается.
+    Config::parse(&updated).context("после изменения config.toml перестал читаться")?;
+    let tmp = path.with_extension("toml.part");
+    std::fs::write(&tmp, &updated)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn with_value(text: &str, key: &str, value: &str) -> String {
+    let line = format!("{key} = {value}");
+    let mut out: Vec<String> = Vec::new();
+    let mut done = false;
+    let mut in_section = false;
+    for l in text.lines() {
+        let t = l.trim_start();
+        if t.starts_with('[') {
+            if !done {
+                out.push(line.clone());
+                out.push(String::new());
+                done = true;
+            }
+            in_section = true;
+        }
+        let is_key = !in_section && t.split_once('=').is_some_and(|(k, _)| k.trim() == key);
+        if is_key && !done {
+            out.push(line.clone());
+            done = true;
+        } else if !is_key {
+            out.push(l.to_string());
+        }
+    }
+    if !done {
+        out.push(line);
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
+/// Строка в кавычках TOML.
+pub fn toml_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// Справочник id категорий для ручной настройки.
 pub fn categories_reference(tree: &[Label], enabled: &[Category]) -> String {
     let mut out = String::from("# Категории карты HoYoLAB: id, название, [x] — отмечается сейчас\n");
@@ -158,8 +223,26 @@ mod tests {
     }
 
     #[test]
+    fn set_value_replaces_and_keeps_comments() {
+        let text = "# комментарий\nhotkey_mark = \"F8\"\nsound = true\n\n[categories]\ndisabled = []\n";
+        let out = with_value(text, "hotkey_mark", &toml_string("Ctrl+F9"));
+        assert!(out.contains("# комментарий"));
+        assert!(out.contains("hotkey_mark = \"Ctrl+F9\""));
+        assert!(!out.contains("\"F8\""));
+        assert_eq!(Config::parse(&out).unwrap().hotkey_mark, "Ctrl+F9");
+        // Ключа нет — добавляется до первой секции, а не внутрь [categories].
+        let out = with_value(text, "hotkey_undo", &toml_string("Alt+F9"));
+        let cfg = Config::parse(&out).unwrap();
+        assert_eq!(cfg.hotkey_undo, "Alt+F9");
+        assert!(out.find("hotkey_undo").unwrap() < out.find("[categories]").unwrap());
+        // Ключ с таким же именем внутри секции не трогаем.
+        let sect = "[categories]\nhotkey_mark = 1\n";
+        assert!(with_value(sect, "hotkey_mark", "\"F9\"").starts_with("hotkey_mark = \"F9\""));
+    }
+
+    #[test]
     fn categories_apply_disabled_and_extra() {
-        let label = |id, name: &str| Label { id, name: name.into(), parent_id: 0, point_count: 1, children: vec![] };
+        let label = |id, name: &str| Label { id, name: name.into(), icon: String::new(), parent_id: 0, point_count: 1, children: vec![] };
         let tree = vec![
             Label { children: vec![label(17, "Обычный сундук"), label(44, "Богатый сундук")], ..label(13, "Сокровища") },
             Label { children: vec![label(52, "Задания мира")], ..label(51, "Опыт") },
