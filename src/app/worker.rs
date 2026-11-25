@@ -147,7 +147,7 @@ impl Worker {
         let cap = match capture_minimap(self.cfg.minimap_rect) {
             Ok(c) => c,
             Err(e) => {
-                let in_game = !matches!(e.downcast_ref::<CaptureError>(), Some(CaptureError::NotInGame));
+                let in_game = !matches!(e.downcast_ref::<CaptureError>(), Some(CaptureError::NotInGame(_)));
                 log!("захват: {e:#}");
                 if in_game {
                     self.notifier.notify(Kind::Error, "Не удалось снять миникарту", &format!("{e:#}"));

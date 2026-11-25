@@ -200,7 +200,10 @@ impl Client {
     pub fn new(lang: impl Into<String>) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
+            // Таймаут бездействия, а не на весь запрос: список точек (10+ МБ) и большие
+            // картинки этажей на медленном канале качаются дольше минуты.
+            .timeout_read(Duration::from_secs(30))
+            .timeout_write(Duration::from_secs(30))
             .user_agent(concat!("genshin-tracker/", env!("CARGO_PKG_VERSION")))
             .build();
         Self { agent, lang: lang.into() }

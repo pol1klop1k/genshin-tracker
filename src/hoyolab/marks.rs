@@ -147,7 +147,8 @@ impl MarkClient {
     pub fn new(lang: impl Into<String>, map_version_header: impl Into<String>) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
-            .timeout(Duration::from_secs(20))
+            .timeout_read(Duration::from_secs(20))
+            .timeout_write(Duration::from_secs(20))
             .user_agent(concat!("genshin-tracker/", env!("CARGO_PKG_VERSION")))
             .build();
         Self { agent, lang: lang.into(), map_version_header: map_version_header.into() }
