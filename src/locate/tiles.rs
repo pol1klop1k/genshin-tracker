@@ -143,18 +143,40 @@ impl TileStore {
         Ok(Some(img))
     }
 
+    /// Цветной тайл (BGR); `None` — тайла нет или он не скачан.
+    pub fn load_color(&self, x: u32, y: u32) -> Result<Option<Mat>> {
+        let path = self.png_path(x, y);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let bytes = fs::read(&path)?;
+        let img = imgcodecs::imdecode(&Vector::<u8>::from_slice(&bytes), imgcodecs::IMREAD_COLOR)?;
+        Ok((!img.empty()).then_some(img))
+    }
+
     /// Вырезает прямоугольник мозаики (в zoom px). Отсутствующие тайлы и
     /// области за пределами карты заполняются нулями.
     pub fn crop(&self, x0: i32, y0: i32, w: i32, h: i32) -> Result<Mat> {
+        self.crop_with(x0, y0, w, h, false)
+    }
+
+    /// То же в цвете (BGR).
+    pub fn crop_color(&self, x0: i32, y0: i32, w: i32, h: i32) -> Result<Mat> {
+        self.crop_with(x0, y0, w, h, true)
+    }
+
+    fn crop_with(&self, x0: i32, y0: i32, w: i32, h: i32, color: bool) -> Result<Mat> {
         let ts = TILE_SIZE as i32;
-        let mut out = Mat::new_rows_cols_with_default(h, w, CV_8UC1, Scalar::all(0.0))?;
+        let typ = if color { opencv::core::CV_8UC3 } else { CV_8UC1 };
+        let mut out = Mat::new_rows_cols_with_default(h, w, typ, Scalar::all(0.0))?;
         let tx0 = x0.div_euclid(ts).max(0);
         let ty0 = y0.div_euclid(ts).max(0);
         let tx1 = (x0 + w - 1).div_euclid(ts).min(self.cols as i32 - 1);
         let ty1 = (y0 + h - 1).div_euclid(ts).min(self.rows as i32 - 1);
         for ty in ty0..=ty1 {
             for tx in tx0..=tx1 {
-                let Some(tile) = self.load_gray(tx as u32, ty as u32)? else { continue };
+                let tile = if color { self.load_color(tx as u32, ty as u32)? } else { self.load_gray(tx as u32, ty as u32)? };
+                let Some(tile) = tile else { continue };
                 // Пересечение тайла с запрошенной областью в координатах мозаики.
                 let ix0 = (tx * ts).max(x0);
                 let iy0 = (ty * ts).max(y0);

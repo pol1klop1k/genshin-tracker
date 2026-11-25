@@ -14,8 +14,8 @@ use super::search::SearchParams;
 use super::tiles::TileStore;
 use crate::hoyolab::{Client, MapGeometry};
 
-/// Сторона шаблона миникарты в map px с запасом (≈70 при любом разрешении).
-pub const TEMPLATE_SIDE_MAX: f64 = 80.0;
+/// Наибольшая сторона шаблона миникарты в map px с запасом на округление.
+pub const TEMPLATE_SIDE_MAX: f64 = super::search::TEMPLATE_MAX_UNITS + 5.0;
 
 pub fn raster_path(root: &Path, geom: &MapGeometry) -> PathBuf {
     root.join("search").join(format!("{}_{}.ras", geom.map_id, geom.map_version))

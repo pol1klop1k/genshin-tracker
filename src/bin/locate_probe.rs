@@ -58,6 +58,12 @@ enum Cmd {
         rect: Option<Rect>,
         #[arg(long, default_value_t = 0.415)]
         ratio_1440: f64,
+        /// Порог корреляции (по умолчанию — как в приложении).
+        #[arg(long)]
+        accept: Option<f64>,
+        /// Запас уникальности (по умолчанию — как в приложении).
+        #[arg(long)]
+        margin: Option<f64>,
     },
     /// Загрузить данные так же, как приложение (config.toml, кеш API, растр).
     AppData {
@@ -86,6 +92,24 @@ enum Cmd {
         /// Перебираемые отношения «map px на пиксель миникарты».
         #[arg(long, default_value = "0.3,0.35,0.4,0.45,0.5,0.6", value_delimiter = ',')]
         ratios: Vec<f64>,
+        /// Прямоугольник миникарты в кадре: x,y,w,h (например, для фото экрана).
+        #[arg(long, value_parser = parse_rect)]
+        rect: Option<Rect>,
+        /// Высокочастотный фильтр с таким sigma (единицы карты); 0 — без фильтра.
+        #[arg(long, default_value_t = 0.0)]
+        highpass: f64,
+        /// Маскировать значки и стрелку игрока в шаблоне.
+        #[arg(long)]
+        mask: bool,
+        /// Сторона шаблона как доля стороны миникарты.
+        #[arg(long, default_value_t = 0.6)]
+        frac: f64,
+        /// Что сравнивать: gray, color, grad.
+        #[arg(long, default_value = "gray")]
+        mode: String,
+        /// Истинная позиция x,y: показать, каким по счёту оказалось место рядом с ней.
+        #[arg(long, value_delimiter = ',', allow_hyphen_values = true)]
+        truth: Option<Vec<f64>>,
     },
 }
 
@@ -134,7 +158,7 @@ fn main() -> Result<()> {
                 raster_path.display()
             );
         }
-        Cmd::Locate { files, prior, chain, rect, ratio_1440 } => {
+        Cmd::Locate { files, prior, chain, rect, ratio_1440, accept, margin } => {
             let t = Instant::now();
             let tree = client.label_tree(geom.map_id)?;
             let cats = default_categories(&tree);
@@ -147,7 +171,13 @@ fn main() -> Result<()> {
             let raster = Raster::load(&raster_path).context("сначала выполните `prepare`")?;
             let raster_ms = t.elapsed().as_millis();
             let layers = LayerStore::new(&root.join("floors"), geom.map_id, &groups);
-            let params = SearchParams { ratio_1440, ..Default::default() };
+            let mut params = SearchParams { ratio_1440, ..Default::default() };
+            if let Some(a) = accept {
+                params.accept = a;
+            }
+            if let Some(m) = margin {
+                params.unique_margin = m;
+            }
             eprintln!(
                 "кандидатов {}, растр {:.1} МБ загружен за {raster_ms} мс (API {fetched_ms} мс), потоков {}",
                 cands.len(),
@@ -187,9 +217,10 @@ fn main() -> Result<()> {
             imgcodecs::imwrite(&out, &img, &Vector::new())?;
             println!("{}x{} → {}", img.cols(), img.rows(), out.display());
         }
-        Cmd::Diag { file, area, ratios } => {
+        Cmd::Diag { file, area, ratios, rect, highpass, mask, frac, mode, truth } => {
             let &[l_x, l_y, r_x, r_y] = area.as_slice() else { bail!("--area ожидает l_x,l_y,r_x,r_y") };
-            diag(&tiles, &frame, &file, [l_x, l_y, r_x, r_y], &ratios)?;
+            let opts = DiagOpts { hp: highpass, use_mask: mask, frac, mode, truth: truth.and_then(|t| (t.len() == 2).then(|| [t[0], t[1]])) };
+            diag(&tiles, &frame, &file, [l_x, l_y, r_x, r_y], &ratios, rect, &opts)?;
         }
     }
     Ok(())
@@ -203,7 +234,7 @@ fn locate_file(searcher: &Searcher, names: &HashMap<u32, String>, path: &Path, r
     let mm = minimap::extract(&img, rect)?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let t = Instant::now();
-    let fix = searcher.search(&mm, img.rows(), prior, &HashSet::new())?;
+    let fix = searcher.search(&mm, img.rows(), prior, None, &HashSet::new())?;
     let ms = t.elapsed().as_millis();
     let Some(fix) = fix else {
         println!("{stem}: позиция не найдена [{ms} мс]");
@@ -217,10 +248,12 @@ fn locate_file(searcher: &Searcher, names: &HashMap<u32, String>, path: &Path, r
         .map(|n| format!("{} id={} {:.0} ед.", names.get(&n.label_id).map_or("?", |s| s.as_str()), n.point_id, n.dist))
         .collect();
     println!(
-        "{stem}: ({:.0}, {:.0}) {floor} score={:.2} {} поиск, {} канд. [{ms} мс] → {}",
+        "{stem}: ({:.0}, {:.0}) {floor} score={:.2} (другое место {:.2}) масштаб={:.3} {} поиск, {} проверок [{ms} мс] → {}",
         fix.player[0],
         fix.player[1],
         fix.score,
+        fix.second,
+        fix.ratio_1440,
         if fix.global { "глобальный" } else { "локальный" },
         fix.scanned,
         if near.is_empty() { "рядом нет точек".to_string() } else { near.join("; ") }
@@ -228,36 +261,103 @@ fn locate_file(searcher: &Searcher, names: &HashMap<u32, String>, path: &Path, r
     Ok(Some(fix.player))
 }
 
+pub struct DiagOpts {
+    hp: f64,
+    use_mask: bool,
+    frac: f64,
+    mode: String,
+    truth: Option<[f64; 2]>,
+}
+
+/// Подготовка картинки к сравнению по режиму: серый, цвет (BGR) или градиент.
+fn diag_prepare(img: &Mat, mode: &str, hp: f64) -> Result<Mat> {
+    let base = match mode {
+        "color" => img.try_clone()?,
+        _ => minimap::to_gray(img)?,
+    };
+    let base = if mode == "grad" {
+        let mut f = Mat::default();
+        base.convert_to(&mut f, opencv::core::CV_32F, 1.0, 0.0)?;
+        let (mut gx, mut gy, mut mag) = (Mat::default(), Mat::default(), Mat::default());
+        imgproc::sobel_def(&f, &mut gx, opencv::core::CV_32F, 1, 0)?;
+        imgproc::sobel_def(&f, &mut gy, opencv::core::CV_32F, 0, 1)?;
+        opencv::core::magnitude(&gx, &gy, &mut mag)?;
+        mag
+    } else {
+        base
+    };
+    if hp > 0.0 {
+        genshin_tracker::locate::search::highpass(&base, hp)
+    } else {
+        Ok(base)
+    }
+}
+
 /// Полный перебор масштабов шаблона в прямоугольнике поверхности: отделяет
-/// «нет на карте» от «не тот масштаб».
-fn diag(tiles: &TileStore, frame: &Frame, file: &Path, area: [f64; 4], ratios: &[f64]) -> Result<()> {
+/// «нет на карте» от «не тот масштаб» и сравнивает способы сопоставления.
+#[allow(clippy::too_many_arguments)]
+fn diag(tiles: &TileStore, frame: &Frame, file: &Path, area: [f64; 4], ratios: &[f64], rect: Option<Rect>, o: &DiagOpts) -> Result<()> {
     let img = decode_file(file, imgcodecs::IMREAD_COLOR)?;
-    let mm = minimap::to_gray(&minimap::extract(&img, None)?)?;
-    let side = (mm.cols().min(mm.rows()) as f64 * 0.6) as i32;
-    let tpl = Mat::roi(&mm, Rect::new((mm.cols() - side) / 2, (mm.rows() - side) / 2, side, side))?.try_clone()?;
+    let color = minimap::extract_color(&img, rect)?;
+    let side = (color.cols().min(color.rows()) as f64 * o.frac) as i32;
+    let sq = Rect::new((color.cols() - side) / 2, (color.rows() - side) / 2, side, side);
+    let tpl_src = Mat::roi(&color, sq)?.try_clone()?;
+    let tmask = minimap::icon_mask(&tpl_src)?;
     let k = zoom_factor(tiles.zoom);
     let a = map_px_to_zoom_px(frame.pos_to_map_px([area[0], area[1]]), tiles.zoom);
     let b = map_px_to_zoom_px(frame.pos_to_map_px([area[2], area[3]]), tiles.zoom);
-    let target = tiles.crop(a[0] as i32, a[1] as i32, (b[0] - a[0]) as i32, (b[1] - a[1]) as i32)?;
+    let (w, h) = ((b[0] - a[0]) as i32, (b[1] - a[1]) as i32);
+    let target_src = if o.mode == "color" { tiles.crop_color(a[0] as i32, a[1] as i32, w, h)? } else { tiles.crop(a[0] as i32, a[1] as i32, w, h)? };
+    let target = diag_prepare(&target_src, &o.mode, o.hp)?;
     let mut results = Vec::new();
     for &r in ratios {
-        let ts = (tpl.cols() as f64 * r * k).round() as i32;
+        let ts = (side as f64 * r * k).round() as i32;
         if ts < 16 || ts >= target.cols() || ts >= target.rows() {
             continue;
         }
         let mut t = Mat::default();
-        imgproc::resize(&tpl, &mut t, Size::new(ts, ts), 0.0, 0.0, imgproc::INTER_AREA)?;
+        imgproc::resize(&tpl_src, &mut t, Size::new(ts, ts), 0.0, 0.0, imgproc::INTER_AREA)?;
+        let t = diag_prepare(&t, &o.mode, o.hp)?;
         let mut res = Mat::default();
-        imgproc::match_template_def(&target, &t, &mut res, imgproc::TM_CCOEFF_NORMED)?;
+        if o.use_mask {
+            let mut m = Mat::default();
+            imgproc::resize(&tmask, &mut m, Size::new(ts, ts), 0.0, 0.0, imgproc::INTER_NEAREST)?;
+            imgproc::match_template(&target, &t, &mut res, imgproc::TM_CCOEFF_NORMED, &m)?;
+            opencv::core::patch_na_ns(&mut res, 0.0)?;
+            let mut clean = Mat::default();
+            imgproc::threshold(&res, &mut clean, 1.0001, 0.0, imgproc::THRESH_TOZERO_INV)?;
+            res = clean;
+        } else {
+            imgproc::match_template_def(&target, &t, &mut res, imgproc::TM_CCOEFF_NORMED)?;
+        }
+        // Лучшее место в целом и лучшее рядом с истинной позицией (если задана).
         let mut max_v = 0.0;
         let mut max_l = Point::default();
         opencv::core::min_max_loc(&res, None, Some(&mut max_v), None, Some(&mut max_l), &opencv::core::no_array())?;
         let pos = [area[0] + (max_l.x as f64 + ts as f64 / 2.0) / k, area[1] + (max_l.y as f64 + ts as f64 / 2.0) / k];
-        results.push((max_v, r, pos));
+        let near = match o.truth {
+            Some(tr) => {
+                let cx = ((tr[0] - area[0]) * k - ts as f64 / 2.0) as i32;
+                let cy = ((tr[1] - area[1]) * k - ts as f64 / 2.0) as i32;
+                let rad = 20;
+                let roi = Rect::new((cx - rad).max(0), (cy - rad).max(0), 2 * rad, 2 * rad) & Rect::new(0, 0, res.cols(), res.rows());
+                let mut v = 0.0;
+                opencv::core::min_max_loc(&Mat::roi(&res, roi)?, None, Some(&mut v), None, None, &opencv::core::no_array())?;
+                // Лучшее вдали от истины (дальше 60 единиц).
+                let mut far = res.try_clone()?;
+                let excl = Rect::new(cx - 60, cy - 60, 120, 120) & Rect::new(0, 0, res.cols(), res.rows());
+                Mat::roi_mut(&mut far, excl)?.set_to_def(&opencv::core::Scalar::all(-1.0))?;
+                let mut fv = 0.0;
+                opencv::core::min_max_loc(&far, None, Some(&mut fv), None, None, &opencv::core::no_array())?;
+                format!("  истина {v:.3}, лучшее вдали {fv:.3}, отрыв {:+.3}", v - fv)
+            }
+            None => String::new(),
+        };
+        results.push((max_v, r, pos, near));
     }
     results.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (score, r, pos) in results {
-        println!("{score:.3}  r={r:<5} pos=({:.0}, {:.0})", pos[0], pos[1]);
+    for (score, r, pos, near) in results {
+        println!("{score:.3}  r={r:<5} pos=({:.0}, {:.0}){near}", pos[0], pos[1]);
     }
     Ok(())
 }

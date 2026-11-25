@@ -20,7 +20,8 @@ pub struct Candidate {
 }
 
 /// Отбирает точки включённых категорий. Точки этажей (по `point_ids` этажей)
-/// ищутся по картинке своего этажа, остальные — по поверхности.
+/// ищутся и по картинке своего этажа, и по поверхности: HoYoLAB относит к этажу
+/// и точки, у которых игра показывает на миникарте поверхность.
 pub fn select(points: &[Point], categories: &[Category], groups: &[PointGroup]) -> Vec<Candidate> {
     let cats = by_label(categories);
     let floor_of: HashMap<u64, u32> = groups
@@ -29,19 +30,16 @@ pub fn select(points: &[Point], categories: &[Category], groups: &[PointGroup]) 
         .filter(|f| f.id != SURFACE && f.overlay.is_some())
         .flat_map(|f| f.point_ids.iter().map(move |&p| (p, f.id)))
         .collect();
-    points
-        .iter()
-        .filter_map(|p| {
-            let cat = cats.get(&p.label_id)?;
-            Some(Candidate {
-                point_id: p.id,
-                label_id: p.label_id,
-                pos: [p.x_pos, p.y_pos],
-                reach: cat.reach,
-                floor: floor_of.get(&p.id).copied().unwrap_or(SURFACE),
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for p in points {
+        let Some(cat) = cats.get(&p.label_id) else { continue };
+        let base = Candidate { point_id: p.id, label_id: p.label_id, pos: [p.x_pos, p.y_pos], reach: cat.reach, floor: SURFACE };
+        if let Some(&floor) = floor_of.get(&p.id) {
+            out.push(Candidate { floor, ..base.clone() });
+        }
+        out.push(base);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -63,9 +61,9 @@ mod tests {
             floors: vec![Floor { id: 349, floor_name: "Этаж".into(), overlay: Some(overlay), point_ids: vec![2] }],
         }];
         let got = select(&[point(1, 17), point(2, 17), point(3, 52)], &cats, &groups);
-        assert_eq!(got.len(), 2);
-        assert_eq!((got[0].point_id, got[0].floor), (1, SURFACE));
-        assert_eq!((got[1].point_id, got[1].floor), (2, 349));
-        assert_eq!(got[1].reach, 15.0);
+        let pairs: Vec<(u64, u32)> = got.iter().map(|c| (c.point_id, c.floor)).collect();
+        // Точка этажа ищется и по этажу, и по поверхности.
+        assert_eq!(pairs, vec![(1, SURFACE), (2, 349), (2, SURFACE)]);
+        assert!(got.iter().all(|c| c.reach == 15.0));
     }
 }

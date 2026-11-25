@@ -25,6 +25,11 @@ const PRIOR_TTL: Duration = Duration::from_secs(15 * 60);
 /// Сколько последних отметок можно отменить.
 const UNDO_DEPTH: usize = 20;
 
+/// Ссылка на интерактивную карту HoYoLAB с центром в позиции (сайт ждёт `center=y,x`).
+pub fn map_link(lang: &str, pos: [f64; 2]) -> String {
+    format!("https://act.hoyolab.com/ys/app/interactive-map/index.html?lang={lang}#/map/{MAP_ID}?center={:.2},{:.2}&zoom=0.00", pos[1], pos[0])
+}
+
 #[derive(Debug)]
 pub enum Command {
     Mark,
@@ -42,7 +47,8 @@ pub struct Worker {
     creds: Option<Credentials>,
     data: Option<MapData>,
     marked: Option<HashSet<u64>>,
-    last_fix: Option<(Instant, [f64; 2], u32)>,
+    /// Время, позиция, этаж и масштаб последнего удачного поиска.
+    last_fix: Option<(Instant, [f64; 2], u32, f64)>,
     undo: Vec<(u64, String)>,
 }
 
@@ -167,10 +173,13 @@ impl Worker {
             return;
         }
 
-        let prior = self.last_fix.filter(|(at, _, _)| at.elapsed() < PRIOR_TTL).map(|(_, p, _)| p);
+        let recent = self.last_fix.filter(|(at, ..)| at.elapsed() < PRIOR_TTL);
+        let prior = recent.map(|(_, p, ..)| p);
+        // Масштаб помним дольше позиции: он зависит от места и обстановки, а не от времени.
+        let prior_ratio = self.last_fix.map(|(.., r)| r);
         let data = self.data.as_ref().expect("данные загружены");
         let marked = self.marked.as_ref().expect("отметки загружены");
-        let fix = match data.searcher.search(&cap.minimap, cap.frame_h, prior, marked) {
+        let fix = match data.searcher.search(&cap.minimap, cap.frame_h, prior, prior_ratio, marked) {
             Ok(f) => f,
             Err(e) => {
                 log!("поиск: {e:#}");
@@ -188,9 +197,22 @@ impl Worker {
             );
             return;
         };
-        self.last_fix = Some((Instant::now(), fix.player, fix.floor));
+        self.last_fix = Some((Instant::now(), fix.player, fix.floor, fix.ratio_1440));
+        log!(
+            "позиция ({:.0}, {:.0}){} score {:.2} (в другом месте {:.2}), масштаб {:.3}, по точке {}, {} поиск, {} проверок, {search_ms} мс; карта: {}",
+            fix.player[0],
+            fix.player[1],
+            if fix.floor == SURFACE { String::new() } else { format!(" этаж {}", fix.floor) },
+            fix.score,
+            fix.second,
+            fix.ratio_1440,
+            fix.matched_point,
+            if fix.global { "глобальный" } else { "локальный" },
+            fix.scanned,
+            map_link(&self.cfg.lang, fix.player)
+        );
         let Some(target) = fix.nearby.first().cloned() else {
-            log!("позиция ({:.0}, {:.0}), рядом нет точек [{search_ms} мс]", fix.player[0], fix.player[1]);
+            log!("рядом нет неотмеченных точек");
             self.notifier.notify(Kind::Warning, "Рядом нет неотмеченных точек", &format!("Позиция ({:.0}, {:.0}).", fix.player[0], fix.player[1]));
             return;
         };

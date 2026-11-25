@@ -37,6 +37,52 @@ pub fn extract(frame: &Mat, rect: Option<Rect>) -> Result<Mat> {
     Ok(Mat::roi(&gray, r)?.try_clone()?)
 }
 
+/// Цветной вырез миникарты (BGR), по тем же правилам, что `extract`.
+pub fn extract_color(frame: &Mat, rect: Option<Rect>) -> Result<Mat> {
+    let small = frame.cols() <= PRECROPPED_MAX_SIDE && frame.rows() <= PRECROPPED_MAX_SIDE;
+    let bgr = if frame.channels() == 4 {
+        let mut c = Mat::default();
+        imgproc::cvt_color_def(frame, &mut c, imgproc::COLOR_BGRA2BGR)?;
+        c
+    } else {
+        frame.try_clone()?
+    };
+    if rect.is_none() && small {
+        return Ok(bgr);
+    }
+    let r = rect.unwrap_or_else(|| default_rect(bgr.cols(), bgr.rows()));
+    Ok(Mat::roi(&bgr, r)?.try_clone()?)
+}
+
+/// Маска «это карта, а не значок»: 255 — использовать пиксель, 0 — нет.
+/// Исключаются насыщенные цветные значки (стрелка игрока, метки, золото) и
+/// центр со стрелкой и конусом обзора. Белое не исключается: в снежных районах
+/// это сама карта.
+pub fn icon_mask(bgr: &Mat) -> Result<Mat> {
+    let mut hsv = Mat::default();
+    imgproc::cvt_color_def(bgr, &mut hsv, imgproc::COLOR_BGR2HSV)?;
+    let (w, h) = (bgr.cols(), bgr.rows());
+    let mut mask = Mat::new_rows_cols_with_default(h, w, CV_8UC1, Scalar::all(255.0))?;
+    let data = hsv.data_bytes()?.to_vec();
+    {
+        let m = mask.data_bytes_mut()?;
+        for i in 0..(w * h) as usize {
+            let (s, v) = (data[i * 3 + 1], data[i * 3 + 2]);
+            if s > 130 && v > 110 {
+                m[i] = 0;
+            }
+        }
+    }
+    // Значки с контуром: расширяем исключённые области — контур значка даёт
+    // сильный градиент и на пару пикселей шире самого значка.
+    let kernel = imgproc::get_structuring_element_def(imgproc::MORPH_ELLIPSE, opencv::core::Size::new(9, 9))?;
+    let mut eroded = Mat::default();
+    imgproc::erode_def(&mask, &mut eroded, &kernel)?;
+    let c = Point::new(w / 2, h / 2);
+    imgproc::circle(&mut eroded, c, (w.min(h) as f64 * 0.12) as i32, Scalar::all(0.0), -1, imgproc::LINE_8, 0)?;
+    Ok(eroded)
+}
+
 pub fn to_gray(img: &Mat) -> Result<Mat> {
     if img.channels() == 1 {
         return Ok(img.try_clone()?);
