@@ -117,6 +117,13 @@ pub struct Searcher {
     pub params: SearchParams,
 }
 
+/// Миникарта одного нажатия, подготовленная к поиску (`Searcher::prepare`).
+pub struct Prepared<'a> {
+    minimap: &'a Mat,
+    frame_h: i32,
+    tpls: Vec<Template>,
+}
+
 /// Шаблон миникарты при одном масштабе.
 struct Template {
     full: Mat,
@@ -173,21 +180,40 @@ impl Searcher {
     /// `minimap` — вырез миникарты (цветной или серый), `frame_h` — высота кадра игры,
     /// `prior`/`prior_ratio` — прошлая позиция и масштаб, `skip` — уже отмеченные точки.
     pub fn search(&self, minimap: &Mat, frame_h: i32, prior: Option<[f64; 2]>, prior_ratio: Option<f64>, skip: &HashSet<u64>) -> Result<Option<Fix>> {
-        let scales = scale_order(self.params.ratio_1440, prior_ratio);
-        let tpls = scales.iter().map(|&r| self.template(minimap, frame_h, r)).collect::<Result<Vec<_>>>()?;
-        let ctx = (minimap, frame_h);
-        let all: Vec<usize> = (0..self.candidates.len()).collect();
-
+        let prep = self.prepare(minimap, frame_h, prior_ratio)?;
         if let Some(p) = prior {
-            let local: Vec<usize> = all.iter().copied().filter(|&i| distance(self.candidates[i].pos, p) <= self.params.local_radius).collect();
-            if !local.is_empty() {
-                if let Some(fix) = self.run(ctx, &tpls, &local, skip, false)? {
-                    return Ok(Some(fix));
-                }
+            if let Some(fix) = self.search_near(&prep, &[p], skip)? {
+                return Ok(Some(fix));
             }
         }
-        for t in &tpls {
-            if let Some(fix) = self.run(ctx, std::slice::from_ref(t), &all, skip, true)? {
+        self.search_global(&prep, skip)
+    }
+
+    /// Шаблоны миникарты при всех масштабах: готовятся один раз на нажатие и
+    /// переиспользуются шагами поиска (`search_near`, `search_global`).
+    pub fn prepare<'a>(&self, minimap: &'a Mat, frame_h: i32, prior_ratio: Option<f64>) -> Result<Prepared<'a>> {
+        let scales = scale_order(self.params.ratio_1440, prior_ratio);
+        let tpls = scales.iter().map(|&r| self.template(minimap, frame_h, r)).collect::<Result<Vec<_>>>()?;
+        Ok(Prepared { minimap, frame_h, tpls })
+    }
+
+    /// Локальный поиск: только кандидаты в пределах `local_radius` от любой из
+    /// `centers`, все масштабы сразу, строгие пороги.
+    pub fn search_near(&self, prep: &Prepared, centers: &[[f64; 2]], skip: &HashSet<u64>) -> Result<Option<Fix>> {
+        let local: Vec<usize> = (0..self.candidates.len())
+            .filter(|&i| centers.iter().any(|&c| distance(self.candidates[i].pos, c) <= self.params.local_radius))
+            .collect();
+        if local.is_empty() {
+            return Ok(None);
+        }
+        self.run((prep.minimap, prep.frame_h), &prep.tpls, &local, skip, false)
+    }
+
+    /// Глобальный поиск по всем кандидатам, масштабы по очереди.
+    pub fn search_global(&self, prep: &Prepared, skip: &HashSet<u64>) -> Result<Option<Fix>> {
+        let all: Vec<usize> = (0..self.candidates.len()).collect();
+        for t in &prep.tpls {
+            if let Some(fix) = self.run((prep.minimap, prep.frame_h), std::slice::from_ref(t), &all, skip, true)? {
                 return Ok(Some(fix));
             }
         }

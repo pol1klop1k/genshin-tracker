@@ -4,30 +4,71 @@
 //! Поток спит в `recv`/`recv_timeout` (ожидание ядра, 0% CPU). Данные карты
 //! загружаются при первом нажатии и выгружаются после `idle_unload_minutes`
 //! без нажатий.
+//!
+//! Где искать игрока: сначала у прошлой позиции, затем у точек, отмеченных
+//! в обход трекера (на сайте или в приложении HoYoLAB) с прошлой сверки, и
+//! только потом по всей карте.
 
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use opencv::core::Mat;
 
+use super::browser::MapWindow;
 use super::capture::{capture_minimap, CaptureError};
 use super::config::Config;
 use super::mapdata::{self, MapData, Paths, MAP_ID};
 use super::secrets;
-use super::tray::{Kind, Notifier};
+use super::tray::{self, Kind, Notifier};
 use crate::hoyolab::{Credentials, MarkClient, MarkError};
 use crate::locate::layers::SURFACE;
+use crate::locate::Fix;
 use crate::log;
 
 /// Сколько прошлая позиция считается «свежей» для локального поиска.
 const PRIOR_TTL: Duration = Duration::from_secs(15 * 60);
 /// Сколько последних отметок можно отменить.
 const UNDO_DEPTH: usize = 20;
+/// Больше стольких отметок в обход трекера за раз — не подсказка, где игрок
+/// (скорее, отмечали пачкой по списку), их окрестности не обыскиваем.
+const MAX_HINTS: usize = 10;
 
 /// Ссылка на интерактивную карту HoYoLAB с центром в позиции (сайт ждёт `center=y,x`).
 pub fn map_link(lang: &str, pos: [f64; 2]) -> String {
     format!("https://act.hoyolab.com/ys/app/interactive-map/index.html?lang={lang}#/map/{MAP_ID}?center={:.2},{:.2}&zoom=0.00", pos[1], pos[0])
+}
+
+/// Ссылка на карту Тейвата без привязки к месту.
+pub fn map_home(lang: &str) -> String {
+    format!("https://act.hoyolab.com/ys/app/interactive-map/index.html?lang={lang}#/map/{MAP_ID}")
+}
+
+/// Точки свежего списка отметок, которых нет среди известных: отмечены на
+/// сайте или в приложении HoYoLAB, а не трекером.
+fn new_marks(known: &HashSet<u64>, now: &[u64]) -> Vec<u64> {
+    let mut new: Vec<u64> = now.iter().copied().filter(|id| !known.contains(id)).collect();
+    new.sort_unstable();
+    new.dedup();
+    new
+}
+
+/// Сверяет известные отметки с HoYoLAB и возвращает новые (см. `new_marks`).
+/// Ошибка сети не мешает поиску: подсказки просто не будет.
+fn sync_marks(marks: &MarkClient, creds: Option<&Credentials>, known: &mut Option<HashSet<u64>>) -> Vec<u64> {
+    let (Some(creds), Some(set)) = (creds, known.as_mut()) else { return Vec::new() };
+    match marks.marked(creds, MAP_ID) {
+        Ok(list) => {
+            let new = new_marks(set, &list);
+            *set = list.into_iter().collect();
+            new
+        }
+        Err(e) => {
+            log!("сверка отметок: {e}");
+            Vec::new()
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -36,6 +77,7 @@ pub enum Command {
     Undo,
     SetCookie(String),
     Refresh,
+    OpenMap,
     Quit,
 }
 
@@ -50,6 +92,8 @@ pub struct Worker {
     /// Время, позиция, этаж и масштаб последнего удачного поиска.
     last_fix: Option<(Instant, [f64; 2], u32, f64)>,
     undo: Vec<(u64, String)>,
+    /// Окно карты (`Err` — включено в настройках, но браузер не найден).
+    map_window: Option<Result<MapWindow, String>>,
 }
 
 impl Worker {
@@ -62,7 +106,10 @@ impl Worker {
             }
         };
         let marks = MarkClient::new(cfg.lang.clone(), cfg.map_version_header.clone());
-        Self { paths, cfg, notifier, marks, creds, data: None, marked: None, last_fix: None, undo: Vec::new() }
+        let map_window = cfg
+            .map_window
+            .then(|| MapWindow::new(cfg.browser_path.as_deref(), paths.browser_profile(), map_home(&cfg.lang)).map_err(|e| format!("{e:#}")));
+        Self { paths, cfg, notifier, marks, creds, data: None, marked: None, last_fix: None, undo: Vec::new(), map_window }
     }
 
     pub fn has_cookie(&self) -> bool {
@@ -70,6 +117,7 @@ impl Worker {
     }
 
     pub fn run(mut self, rx: Receiver<Command>) {
+        self.startup();
         let idle = Duration::from_secs(self.cfg.idle_unload_minutes.max(1) * 60);
         loop {
             let cmd = if self.data.is_some() {
@@ -93,9 +141,50 @@ impl Worker {
                 Command::Undo => self.undo(),
                 Command::SetCookie(text) => self.set_cookie(&text),
                 Command::Refresh => self.refresh(),
+                Command::OpenMap => self.open_map(true),
                 Command::Quit => break,
             }
         }
+    }
+
+    /// Окно карты и список уже отмеченного: без него первая же отметка на сайте
+    /// не отличится от старых и не подскажет, где игрок.
+    fn startup(&mut self) {
+        self.open_map(false);
+        if self.creds.is_some() {
+            if let Err(e) = self.ensure_marked() {
+                log!("отметки при запуске не загружены: {e}");
+            }
+        }
+    }
+
+    fn open_map(&self, front: bool) {
+        match &self.map_window {
+            Some(Ok(w)) => {
+                if let Err(e) = w.open(front) {
+                    log!("окно карты: {e:#}");
+                    self.notifier.notify(Kind::Error, "Окно карты не открылось", &format!("{e:#}"));
+                }
+            }
+            Some(Err(e)) => {
+                log!("окно карты: {e}");
+                self.notifier.notify(Kind::Warning, "Окно карты недоступно", e);
+            }
+            // Окно выключено в настройках: из меню открываем в браузере по умолчанию.
+            None if front => tray::open_url(&map_home(&self.cfg.lang)),
+            None => {}
+        }
+    }
+
+    /// Перезагрузка окна карты в отдельном потоке, чтобы не задерживать следующий хоткей.
+    fn reload_map(&self) {
+        let Some(Ok(w)) = &self.map_window else { return };
+        let w = w.clone();
+        let _ = std::thread::Builder::new().name("map-reload".into()).spawn(move || {
+            if let Err(e) = w.reload() {
+                log!("перезагрузка окна карты: {e:#}");
+            }
+        });
     }
 
     fn ensure_data(&mut self, refresh: bool) -> Result<&MapData> {
@@ -177,9 +266,7 @@ impl Worker {
         let prior = recent.map(|(_, p, ..)| p);
         // Масштаб помним дольше позиции: он зависит от места и обстановки, а не от времени.
         let prior_ratio = self.last_fix.map(|(.., r)| r);
-        let data = self.data.as_ref().expect("данные загружены");
-        let marked = self.marked.as_ref().expect("отметки загружены");
-        let fix = match data.searcher.search(&cap.minimap, cap.frame_h, prior, prior_ratio, marked) {
+        let found = match self.locate(&cap.minimap, cap.frame_h, prior, prior_ratio) {
             Ok(f) => f,
             Err(e) => {
                 log!("поиск: {e:#}");
@@ -188,7 +275,7 @@ impl Worker {
             }
         };
         let search_ms = t.elapsed().as_millis();
-        let Some(fix) = fix else {
+        let Some((fix, how)) = found else {
             log!("позиция не определена [{search_ms} мс]");
             self.notifier.notify(
                 Kind::Warning,
@@ -199,7 +286,7 @@ impl Worker {
         };
         self.last_fix = Some((Instant::now(), fix.player, fix.floor, fix.ratio_1440));
         log!(
-            "позиция ({:.0}, {:.0}){} score {:.2} (в другом месте {:.2}), масштаб {:.3}, по точке {}, {} поиск, {} проверок, {search_ms} мс; карта: {}",
+            "позиция ({:.0}, {:.0}){} score {:.2} (в другом месте {:.2}), масштаб {:.3}, по точке {}, поиск {how}, {} проверок, {search_ms} мс; карта: {}",
             fix.player[0],
             fix.player[1],
             if fix.floor == SURFACE { String::new() } else { format!(" этаж {}", fix.floor) },
@@ -207,7 +294,6 @@ impl Worker {
             fix.second,
             fix.ratio_1440,
             fix.matched_point,
-            if fix.global { "глобальный" } else { "локальный" },
             fix.scanned,
             map_link(&self.cfg.lang, fix.player)
         );
@@ -231,16 +317,45 @@ impl Worker {
         let more = fix.nearby.len() - 1;
         let floor = if fix.floor == SURFACE { String::new() } else { " (подземелье)".to_string() };
         log!(
-            "отмечено: {name} id={} в {:.0} ед.{floor}, score {:.2}, {} поиск, {} мс",
+            "отмечено: {name} id={} в {:.0} ед.{floor}, score {:.2}, поиск {how}, {} мс",
             target.point_id,
             target.dist,
             fix.score,
-            if fix.global { "глобальный" } else { "локальный" },
             t.elapsed().as_millis()
         );
         let tail = if more > 0 { format!(" · рядом ещё {more}") } else { String::new() };
         let image = self.snippet(&target, fix.floor, fix.player);
         self.notifier.notify_image(Kind::Success, &format!("Отмечено: {name}"), &format!("{:.0} ед. от вас{floor}{tail}", target.dist), image);
+        self.reload_map();
+    }
+
+    /// Позиция игрока и как она найдена (для лога). Порядок: у прошлой позиции,
+    /// у точек, отмеченных в обход трекера (сверка с HoYoLAB — только здесь,
+    /// когда у прошлой позиции не нашлось: обычное нажатие сеть не ждёт),
+    /// по всей карте.
+    fn locate(&mut self, minimap: &Mat, frame_h: i32, prior: Option<[f64; 2]>, prior_ratio: Option<f64>) -> Result<Option<(Fix, &'static str)>> {
+        let data = self.data.as_ref().expect("данные загружены");
+        let searcher = &data.searcher;
+        let prep = searcher.prepare(minimap, frame_h, prior_ratio)?;
+        if let Some(p) = prior {
+            if let Some(fix) = searcher.search_near(&prep, &[p], self.marked.as_ref().expect("отметки загружены"))? {
+                return Ok(Some((fix, "у прошлой позиции")));
+            }
+        }
+
+        let external = sync_marks(&self.marks, self.creds.as_ref(), &mut self.marked);
+        let marked = self.marked.as_ref().expect("отметки загружены");
+        if external.len() > MAX_HINTS {
+            log!("в обход трекера отмечено точек: {}, это не подсказка позиции", external.len());
+        } else if !external.is_empty() {
+            let hints: Vec<[f64; 2]> = external.iter().filter_map(|id| data.positions.get(id).copied()).collect();
+            log!("в обход трекера отмечены точки {external:?}, ищу рядом с ними");
+            if let Some(fix) = searcher.search_near(&prep, &hints, marked)? {
+                return Ok(Some((fix, "у отметки с сайта")));
+            }
+        }
+
+        Ok(searcher.search_global(&prep, marked)?.map(|fix| (fix, "по всей карте")))
     }
 
     /// Фрагмент карты вокруг отмеченной точки для плашки (`None` — плашка выключена
@@ -273,6 +388,7 @@ impl Worker {
                 }
                 log!("отметка снята: {name} id={id}");
                 self.notifier.notify(Kind::Success, &format!("Отметка снята: {name}"), "Точка снова не отмечена на карте.");
+                self.reload_map();
             }
             Err(e) => {
                 self.undo.push((id, name));
@@ -319,5 +435,18 @@ impl Worker {
                 self.notifier.notify(Kind::Error, "Не удалось обновить данные", &format!("{e:#}"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_marks_are_unknown_ids() {
+        let known: HashSet<u64> = [1, 2, 3].into_iter().collect();
+        // Снятые на сайте (3) не подсказка; повтор id в ответе не дублируется.
+        assert_eq!(new_marks(&known, &[1, 2, 7, 5, 7]), vec![5, 7]);
+        assert!(new_marks(&known, &[1, 2]).is_empty());
     }
 }

@@ -25,6 +25,9 @@ pub struct MapData {
     pub frame: Frame,
     /// Названия всех категорий по id (для уведомлений).
     pub names: HashMap<u32, String>,
+    /// Координаты всех точек карты, любых категорий: по ним отметка, сделанная
+    /// на сайте или в приложении HoYoLAB, подсказывает, где искать игрока.
+    pub positions: HashMap<u64, [f64; 2]>,
     pub searcher: Searcher,
     /// Для фрагмента карты на плашке: цветные тайлы, этажи и значки категорий.
     pub tiles: TileStore,
@@ -57,6 +60,11 @@ impl Paths {
 
     pub fn log_file(&self) -> PathBuf {
         self.cache.join("genshin-tracker.log")
+    }
+
+    /// Профиль браузера окна карты (в нём сессия входа в HoYoLAB).
+    pub fn browser_profile(&self) -> PathBuf {
+        self.cache.join("browser")
     }
 }
 
@@ -98,10 +106,11 @@ pub fn load(paths: &Paths, cfg: &Config, refresh: bool, progress: impl Fn(&str) 
     let tree = parse_label_tree(&cached_body(&client, &api_dir, Endpoint::LabelTree, refresh)?)?;
     let groups = parse_point_groups(&cached_body(&client, &api_dir, Endpoint::PointGroup, refresh)?)?;
     let cats = cfg.categories(&tree);
-    let cands = {
+    let (cands, positions) = {
         let points = parse_point_list(&cached_body(&client, &api_dir, Endpoint::PointList, refresh)?)?;
         let _ = std::fs::write(paths.config.join("categories.txt"), categories_reference(&tree, &cats));
-        candidates::select(&points, &cats, &groups)
+        let positions = points.iter().map(|p| (p.id, [p.x_pos, p.y_pos])).collect();
+        (candidates::select(&points, &cats, &groups), positions)
     };
     let names = tree.iter().flat_map(|g| g.children.iter()).map(|l| (l.id, l.name.clone())).collect();
 
@@ -122,5 +131,5 @@ pub fn load(paths: &Paths, cfg: &Config, refresh: bool, progress: impl Fn(&str) 
     }
     let frame = Frame::from_geometry(&geom);
     let searcher = Searcher::new(cands, raster, frame, tile_store(&paths.cache, &geom), layers.clone(), params);
-    Ok(MapData { tiles: tile_store(&paths.cache, &geom), geom, frame, names, searcher, layers, icons })
+    Ok(MapData { tiles: tile_store(&paths.cache, &geom), geom, frame, names, positions, searcher, layers, icons })
 }

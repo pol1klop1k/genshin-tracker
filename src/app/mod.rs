@@ -1,5 +1,6 @@
 //! Трей-приложение: хоткеи, захват миникарты, отметка точек на карте HoYoLAB.
 
+pub mod browser;
 pub mod capture;
 pub mod config;
 pub mod hotkey;

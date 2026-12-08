@@ -23,7 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use genshin_tracker::app::config::{self, Config};
 use genshin_tracker::app::hotkey::{is_modifier_vk, Hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use genshin_tracker::app::mapdata::Paths;
-use genshin_tracker::app::tray::{self, Kind, Notifier, CMD_CONFIG, CMD_COOKIE, CMD_EXIT, CMD_KEY_MARK, CMD_KEY_UNDO, CMD_LOG, CMD_REFRESH, WM_TRAY};
+use genshin_tracker::app::tray::{self, Kind, Notifier, CMD_CONFIG, CMD_COOKIE, CMD_EXIT, CMD_KEY_MARK, CMD_KEY_UNDO, CMD_LOG, CMD_MAP, CMD_REFRESH, WM_TRAY};
 use genshin_tracker::app::worker::{Command, Worker};
 use genshin_tracker::app::overlay;
 use genshin_tracker::log;
@@ -313,6 +313,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         }
                         None => shared.notifier.notify(Kind::Error, "Буфер обмена пуст", "Скопируйте cookie HoYoLAB и повторите"),
                     },
+                    CMD_MAP => {
+                        let _ = shared.tx.send(Command::OpenMap);
+                    }
                     CMD_KEY_MARK => start_capture(hwnd, HOTKEY_MARK, &shared.notifier),
                     CMD_KEY_UNDO => start_capture(hwnd, HOTKEY_UNDO, &shared.notifier),
                     CMD_REFRESH => {

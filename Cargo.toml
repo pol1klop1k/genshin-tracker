@@ -42,6 +42,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 
 [profile.release]
 opt-level = 3

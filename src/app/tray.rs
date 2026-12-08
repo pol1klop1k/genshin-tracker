@@ -31,6 +31,7 @@ pub const CMD_LOG: u32 = 103;
 pub const CMD_EXIT: u32 = 104;
 pub const CMD_KEY_MARK: u32 = 105;
 pub const CMD_KEY_UNDO: u32 = 106;
+pub const CMD_MAP: u32 = 107;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -197,6 +198,7 @@ pub fn show_menu(hwnd: HWND, has_cookie: bool, status: &str, mark_key: &str, und
         let status = HSTRING::from(status);
         let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(status.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, CMD_MAP as usize, w!("Открыть карту HoYoLAB"));
         let cookie_label = if has_cookie { w!("Обновить cookie HoYoLAB из буфера обмена") } else { w!("Вставить cookie HoYoLAB из буфера обмена") };
         let _ = AppendMenuW(menu, MF_STRING, CMD_COOKIE as usize, cookie_label);
         let mark_label = HSTRING::from(format!("Клавиша отметки: {mark_key} — изменить…"));
@@ -250,6 +252,14 @@ pub fn open_path(path: &Path) {
     let p = HSTRING::from(path.as_os_str());
     unsafe {
         ShellExecuteW(None, w!("open"), &p, None, None, SW_SHOWNORMAL);
+    }
+}
+
+/// Открывает ссылку в браузере по умолчанию.
+pub fn open_url(url: &str) {
+    let u = HSTRING::from(url);
+    unsafe {
+        ShellExecuteW(None, w!("open"), &u, None, None, SW_SHOWNORMAL);
     }
 }
 

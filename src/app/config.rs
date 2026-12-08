@@ -29,6 +29,13 @@ overlay = true
 # Сколько секунд показывать плашку.
 overlay_seconds = 4.0
 
+# Окно интерактивной карты HoYoLAB (Edge в режиме приложения со своим профилем): открывается
+# при запуске программы и перезагружается после каждой отметки, чтобы метки сразу были видны.
+# В этом окне нужно один раз войти в аккаунт HoYoLAB.
+map_window = true
+# Другой браузер на Chromium для окна карты (Chrome, Brave…). Закомментировано — Edge.
+# browser_path = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+
 # Через сколько минут без нажатий выгружать данные карты из памяти.
 idle_unload_minutes = 15
 
@@ -63,6 +70,8 @@ pub struct Config {
     pub sound: bool,
     pub overlay: bool,
     pub overlay_seconds: f64,
+    pub map_window: bool,
+    pub browser_path: Option<String>,
     pub idle_unload_minutes: u64,
     pub ratio_1440: f64,
     pub minimap_rect: Option<[i32; 4]>,
@@ -86,6 +95,8 @@ impl Default for Config {
             sound: true,
             overlay: true,
             overlay_seconds: 4.0,
+            map_window: true,
+            browser_path: None,
             idle_unload_minutes: 15,
             ratio_1440: 0.415,
             minimap_rect: None,

@@ -18,5 +18,5 @@ pub use categories::Category;
 pub use coords::Frame;
 pub use layers::LayerStore;
 pub use raster::Raster;
-pub use search::{Fix, Nearby, SearchParams, Searcher};
+pub use search::{Fix, Nearby, Prepared, SearchParams, Searcher};
 pub use tiles::TileStore;
